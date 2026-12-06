@@ -49,11 +49,8 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex h-[62px] items-center justify-between border-b border-line/70 px-5">
+      <div className="flex h-[52px] items-center border-b border-line/70 px-5">
         <Brand />
-        <span className="rounded border border-line bg-white/[0.025] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.08em] text-subtle">
-          v0.1
-        </span>
       </div>
 
       <div className="flex-1 overflow-y-auto px-3 py-5">
