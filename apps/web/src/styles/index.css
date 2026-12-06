@@ -203,6 +203,23 @@
     }
   }
 
+  .sidebar-character {
+    -webkit-mask-image: linear-gradient(
+      to bottom,
+      transparent 0%,
+      #000 13%,
+      #000 86%,
+      transparent 100%
+    );
+    mask-image: linear-gradient(
+      to bottom,
+      transparent 0%,
+      #000 13%,
+      #000 86%,
+      transparent 100%
+    );
+  }
+
   .noise-overlay::before {
     content: '';
     position: absolute;

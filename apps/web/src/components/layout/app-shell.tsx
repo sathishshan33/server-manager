@@ -48,12 +48,12 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const total = overview.data?.stats.totalProjects ?? 0;
 
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex h-[52px] items-center border-b border-line/70 px-5">
+    <div className="relative flex h-full flex-col overflow-hidden">
+      <div className="relative z-10 flex h-[52px] items-center border-b border-line/70 px-5">
         <Brand />
       </div>
 
-      <div className="flex-1 overflow-y-auto px-3 py-5">
+      <div className="relative z-10 flex-1 overflow-y-auto px-3 py-5">
         <div className="mb-2 px-2 font-mono text-[9.5px] uppercase tracking-[0.16em] text-subtle/80">
           Workspace
         </div>
@@ -139,6 +139,17 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
             </div>
           ) : null}
         </div>
+      </div>
+
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-0 h-[280px] overflow-hidden"
+      >
+        <img
+          src="/jinx-sidebar.webp"
+          alt=""
+          className="sidebar-character absolute -right-[30px] bottom-0 w-[220px] max-w-none select-none opacity-[0.85] mix-blend-screen"
+        />
       </div>
     </div>
   );
