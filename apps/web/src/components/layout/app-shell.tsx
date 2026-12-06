@@ -228,6 +228,19 @@ export function AppShell() {
         )}
       >
         <SidebarContent collapsed={sidebarCollapsed} />
+        <button
+          type="button"
+          onClick={() => setSidebarCollapsed((current) => !current)}
+          aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          className="absolute -right-3 top-[14px] z-50 grid h-6 w-6 place-items-center rounded-full border border-line-strong bg-[#0b0d10] text-subtle shadow-[0_2px_12px_rgba(0,0,0,0.5)] transition-colors hover:border-accent/40 hover:text-ink"
+        >
+          {sidebarCollapsed ? (
+            <PanelLeftOpen className="h-3 w-3" />
+          ) : (
+            <PanelLeftClose className="h-3 w-3" />
+          )}
+        </button>
       </aside>
 
       {mobileOpen ? (
@@ -266,20 +279,6 @@ export function AppShell() {
               aria-label="Open navigation"
             >
               <Menu className="h-4 w-4" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="hidden lg:inline-flex"
-              onClick={() => setSidebarCollapsed((current) => !current)}
-              aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-              title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            >
-              {sidebarCollapsed ? (
-                <PanelLeftOpen className="h-4 w-4" />
-              ) : (
-                <PanelLeftClose className="h-4 w-4" />
-              )}
             </Button>
             <div className="flex items-center gap-1.5 text-[11px] text-subtle">
               <span className="hidden sm:inline">Server-manager</span>
