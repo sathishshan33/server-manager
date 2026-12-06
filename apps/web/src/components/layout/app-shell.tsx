@@ -151,7 +151,6 @@ export function AppShell() {
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const location = useLocation();
   const { connectionState } = useRealtime();
-  const overview = useOverview();
 
   React.useEffect(() => {
     setMobileOpen(false);
@@ -215,10 +214,6 @@ export function AppShell() {
                 {connectionState === 'online' ? 'Live' : 'Sync'}
               </span>
             </div>
-            <div className="hidden h-4 w-px bg-line sm:block" />
-            <span className="hidden font-mono text-[9.5px] uppercase tracking-[0.08em] text-subtle sm:inline">
-              {overview.data?.system.platform.split(' ')[0] ?? 'Linux'} · local
-            </span>
           </div>
         </header>
 
