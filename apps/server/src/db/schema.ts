@@ -23,7 +23,6 @@ export const projects = mysqlTable(
     branch: varchar('branch', { length: 255 }).notNull().default('main'),
     installDirectory: varchar('install_directory', { length: 4096 }).notNull(),
     sourceType: mysqlEnum('source_type', ['git', 'local']).notNull().default('git'),
-    runtimeType: mysqlEnum('runtime_type', ['node', 'python', 'bun', 'other']).notNull(),
     /** Ordered JSON array of ProjectExecution entries. Exactly one is the runner. */
     executions: longtext('executions').notNull(),
     /** AES-256-GCM encrypted JSON. Never stored or returned as plaintext. */

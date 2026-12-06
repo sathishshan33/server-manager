@@ -90,7 +90,6 @@ export function ProjectOverviewTab({
               </>
             )}
             <DetailRow icon={Network} label="Working directory" value={project.installDirectory} mono />
-            <DetailRow label="Runtime" value={project.runtimeType} mono />
             <DetailRow label="Port" value={project.port ? String(project.port) : 'Not configured'} mono />
           </CardContent>
         </Card>

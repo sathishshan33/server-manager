@@ -5,7 +5,6 @@ import type {
   ProjectSourceType,
   ProjectUpdateInput,
   RestartPolicy,
-  RuntimeType,
 } from '@server-manager/shared';
 import { actionQueue } from '../../lib/async-queue.js';
 import {
@@ -48,7 +47,6 @@ import {
   updateProjectRow,
 } from './projects.repository.js';
 
-const RUNTIME_TYPES: RuntimeType[] = ['node', 'python', 'bun', 'other'];
 const RESTART_POLICIES: RestartPolicy[] = ['always', 'on-failure', 'never'];
 const SOURCE_TYPES: ProjectSourceType[] = ['git', 'local'];
 
@@ -116,9 +114,6 @@ export class ProjectsService {
       ? ''
       : validateRepositoryUrl(input.repositoryUrl ?? '');
     const branch = isLocal ? 'local' : normalizeBranch(input.branch || 'main');
-    if (!RUNTIME_TYPES.includes(input.runtimeType)) {
-      throw new ValidationError('Unsupported runtime type');
-    }
     const executions = normalizeExecutions(input.executions);
     const environment = validateEnvironmentVariables(input.environmentVariables);
     const port = normalizePort(input.port);
@@ -137,7 +132,6 @@ export class ProjectsService {
       branch,
       installDirectory: directory,
       sourceType,
-      runtimeType: input.runtimeType,
       executions: serializeExecutions(executions),
       environmentVariables: encryptJson(environment),
       port,
@@ -194,9 +188,6 @@ export class ProjectsService {
     }
     const executions =
       input.executions !== undefined ? normalizeExecutions(input.executions) : undefined;
-    if (input.runtimeType !== undefined && !RUNTIME_TYPES.includes(input.runtimeType)) {
-      throw new ValidationError('Unsupported runtime type');
-    }
     if (input.restartPolicy !== undefined && !RESTART_POLICIES.includes(input.restartPolicy)) {
       throw new ValidationError('Invalid restart policy');
     }
@@ -220,7 +211,6 @@ export class ProjectsService {
       patch.branch = normalizeBranch(input.branch);
     }
     if (input.installDirectory !== undefined) patch.installDirectory = directory;
-    if (input.runtimeType !== undefined) patch.runtimeType = input.runtimeType;
     if (executions) patch.executions = serializeExecutions(executions);
     if (input.environmentVariables !== undefined) {
       patch.environmentVariables = encryptJson(
@@ -314,7 +304,6 @@ export class ProjectsService {
       repositoryUrl: row.repositoryUrl,
       branch: row.branch,
       installDirectory: row.installDirectory,
-      runtimeType: row.runtimeType,
       executions: parseExecutions(row.executions),
       environmentVariables: this.maskedEnvironment(row),
       port: row.port,

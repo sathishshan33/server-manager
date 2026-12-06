@@ -15,7 +15,6 @@ import type {
   ProjectExecutionInput,
   ProjectSourceType,
   RestartPolicy,
-  RuntimeType,
 } from '@server-manager/shared';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
@@ -41,7 +40,6 @@ interface ProjectFormValue {
   repositoryUrl: string;
   branch: string;
   installDirectory: string;
-  runtimeType: RuntimeType;
   executions: ExecutionRow[];
   port: string;
   environmentVariables: Record<string, string>;
@@ -50,25 +48,6 @@ interface ProjectFormValue {
   restartDelayMs: number;
   stopTimeoutMs: number;
 }
-
-const RUNTIME_DEFAULT_EXECUTIONS: Record<
-  RuntimeType,
-  Array<Pick<ExecutionRow, 'label' | 'command' | 'runner'>>
-> = {
-  node: [
-    { label: 'Install', command: 'npm install', runner: false },
-    { label: 'Start', command: 'npm start', runner: true },
-  ],
-  python: [
-    { label: 'Install', command: 'pip install -r requirements.txt', runner: false },
-    { label: 'Start', command: 'python main.py', runner: true },
-  ],
-  bun: [
-    { label: 'Install', command: 'bun install', runner: false },
-    { label: 'Start', command: 'bun start', runner: true },
-  ],
-  other: [{ label: 'Runner', command: '', runner: true }],
-};
 
 let executionIdCounter = 0;
 
@@ -80,13 +59,6 @@ function newExecutionId(): string {
   return `execution-${Date.now()}-${executionIdCounter}`;
 }
 
-function defaultExecutions(runtime: RuntimeType): ExecutionRow[] {
-  return RUNTIME_DEFAULT_EXECUTIONS[runtime].map((execution) => ({
-    ...execution,
-    id: newExecutionId(),
-  }));
-}
-
 function projectToValue(project?: ProjectDto): ProjectFormValue {
   return {
     name: project?.name ?? '',
@@ -94,10 +66,9 @@ function projectToValue(project?: ProjectDto): ProjectFormValue {
     repositoryUrl: project?.repositoryUrl ?? '',
     branch: project?.branch ?? 'main',
     installDirectory: project?.installDirectory ?? '',
-    runtimeType: project?.runtimeType ?? 'node',
     executions: project
       ? project.executions.map((execution) => ({ ...execution }))
-      : defaultExecutions('node'),
+      : [],
     port: project?.port ? String(project.port) : '',
     environmentVariables: project?.environmentVariables ?? {},
     restartPolicy: project?.restartPolicy ?? 'on-failure',
@@ -158,7 +129,7 @@ export function ProjectForm({
     setValues((current) => {
       const execution: ExecutionRow = {
         id: newExecutionId(),
-        label: `Step ${current.executions.length + 1}`,
+        label: '',
         command: '',
         runner: current.executions.length === 0,
       };
@@ -186,24 +157,6 @@ export function ProjectForm({
       if (!execution) return current;
       executions.splice(target, 0, execution);
       return { ...current, executions };
-    });
-  };
-
-  const changeRuntime = (runtime: RuntimeType) => {
-    setValues((current) => {
-      const previousDefaults = RUNTIME_DEFAULT_EXECUTIONS[current.runtimeType];
-      const untouched =
-        current.executions.length === previousDefaults.length &&
-        current.executions.every(
-          (execution, index) =>
-            !execution.command.trim() ||
-            execution.command === previousDefaults[index]?.command,
-        );
-      return {
-        ...current,
-        runtimeType: runtime,
-        executions: untouched ? defaultExecutions(runtime) : current.executions,
-      };
     });
   };
 
@@ -254,7 +207,6 @@ export function ProjectForm({
       branch:
         values.sourceType === 'git' ? values.branch.trim() || 'main' : 'local',
       installDirectory: values.installDirectory.trim(),
-      runtimeType: values.runtimeType,
       executions,
       environmentVariables,
       port,
@@ -329,29 +281,14 @@ export function ProjectForm({
           </p>
         ) : null}
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Project name" required>
-            <Input
-              value={values.name}
-              onChange={(event) => update('name', event.target.value)}
-              placeholder="My API"
-              autoComplete="off"
-            />
-          </Field>
-          <Field label="Runtime" required>
-            <Select value={values.runtimeType} onValueChange={(value) => changeRuntime(value as RuntimeType)}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="node">Node.js</SelectItem>
-                <SelectItem value="python">Python</SelectItem>
-                <SelectItem value="bun">Bun</SelectItem>
-                <SelectItem value="other">Custom / other</SelectItem>
-              </SelectContent>
-            </Select>
-          </Field>
-        </div>
+        <Field label="Project name" required>
+          <Input
+            value={values.name}
+            onChange={(event) => update('name', event.target.value)}
+            placeholder="My API"
+            autoComplete="off"
+          />
+        </Field>
 
         {values.sourceType === 'git' ? (
           <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_170px]">

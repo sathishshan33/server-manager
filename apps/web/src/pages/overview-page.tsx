@@ -22,7 +22,6 @@ import type { ProjectDto } from '@server-manager/shared';
 import { PageHeader } from '@/components/layout/page-header';
 import { AddProjectDialog } from '@/components/projects/project-form';
 import { ProjectActions } from '@/components/projects/project-actions';
-import { RuntimeBadge } from '@/components/projects/runtime-badge';
 import { StatusBadge } from '@/components/projects/status-badge';
 import { DeploymentStatusBadge } from '@/components/deployments/deployment-status';
 import { Button } from '@/components/ui/button';
@@ -397,7 +396,6 @@ function ProjectRow({
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <span className="truncate text-[12px] font-medium text-ink">{project.name}</span>
-              <RuntimeBadge runtime={project.runtimeType} />
             </div>
             <div className="mt-0.5 flex items-center gap-1.5 text-[9.5px] text-subtle">
               {project.sourceType === 'local' ? (

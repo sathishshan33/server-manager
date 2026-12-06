@@ -1,7 +1,7 @@
 import { clsx, type ClassValue } from 'clsx';
 import { formatDistanceToNowStrict } from 'date-fns';
 import { twMerge } from 'tailwind-merge';
-import type { ProjectStatus, RuntimeType } from '@server-manager/shared';
+import type { ProjectStatus } from '@server-manager/shared';
 
 export function cn(...inputs: ClassValue[]): string {
   return twMerge(clsx(inputs));
@@ -96,13 +96,6 @@ export const STATUS_META: Record<
     bg: 'bg-danger/10',
     border: 'border-danger/25',
   },
-};
-
-export const RUNTIME_META: Record<RuntimeType, { label: string; className: string }> = {
-  node: { label: 'Node.js', className: 'text-teal-200/90 bg-teal-400/8 border-teal-400/15' },
-  python: { label: 'Python', className: 'text-sky-300/90 bg-sky-400/8 border-sky-400/15' },
-  bun: { label: 'Bun', className: 'text-pink-300/90 bg-pink-400/8 border-pink-400/15' },
-  other: { label: 'Custom', className: 'text-zinc-300 bg-white/[0.04] border-line-strong' },
 };
 
 export function statusLabel(status: string): string {

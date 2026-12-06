@@ -82,15 +82,14 @@ deployment pipeline.
 
 ### Projects
 
-- Register a **Git repository** or an **existing local folder** with a runtime type, an ordered list
-  of executions, environment variables, port, and restart policy.
+- Register a **Git repository** or an **existing local folder** with an ordered list of executions,
+  environment variables, port, and restart policy.
 - Each project defines its own execution pipeline: commands run top to bottom during deployment, and
   exactly one execution is the **runner** — the long-lived main process. All other executions run once
   and exit.
 - Git projects clone and pull into `SERVER_MANAGER_PROJECTS_ROOT`. Local projects use any existing
   absolute directory on the server; deployments run the execution pipeline there without cloning,
   fetching, or pulling.
-- Node.js, Python, Bun, and arbitrary custom runtimes via user-defined executions.
 - Git projects refuse non-empty non-Git directories and origin mismatches.
 - Commands are executed with `spawn()` argument arrays, never through a shell. Shell metacharacters
   are rejected.
@@ -230,9 +229,8 @@ npm run db:migrate
 Migrations are also applied automatically on daemon startup when
 `SERVER_MANAGER_AUTO_MIGRATE=true` (the default).
 
-> The first deploy runs the project's execution pipeline — for example `npm install` and
-> `npm run build` during deployment, then `npm start` as the runner. Add any project-specific system
-> packages (for example `python`, `bun`, or a compiler) yourself.
+> The first deploy runs the project's execution pipeline. Add any project-specific system packages
+> (for example `python`, `bun`, or a compiler) yourself.
 
 ### 4. Install the user service
 
@@ -286,8 +284,7 @@ multi-user RBAC system.
    - Git: enter the repository URL, branch, and a directory inside
      `SERVER_MANAGER_PROJECTS_ROOT`.
    - Local: enter the absolute path of an existing folder on the server.
-3. Choose a runtime; a default pipeline is prefilled for Node/Python/Bun and can be edited freely.
-   Add, remove, or reorder executions and mark exactly one as the runner.
+3. Add executions; mark exactly one as the runner.
 4. Add environment variables if needed.
 5. Save, then click **Deploy**.
 

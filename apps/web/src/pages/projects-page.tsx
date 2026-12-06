@@ -19,7 +19,6 @@ import type { ProjectDto } from '@server-manager/shared';
 import { PageHeader } from '@/components/layout/page-header';
 import { AddProjectDialog } from '@/components/projects/project-form';
 import { ProjectActions } from '@/components/projects/project-actions';
-import { RuntimeBadge } from '@/components/projects/runtime-badge';
 import { StatusBadge } from '@/components/projects/status-badge';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -302,7 +301,6 @@ function ProjectCard({
           <div className="min-w-0">
             <div className="truncate text-[13px] font-medium text-ink">{project.name}</div>
             <div className="mt-0.5 flex items-center gap-1.5">
-              <RuntimeBadge runtime={project.runtimeType} />
               <span className="font-mono text-[9px] text-subtle">:{project.port ?? '-'}</span>
             </div>
           </div>
@@ -566,7 +564,6 @@ function ProjectTable({
                           <span className="truncate text-[12px] font-medium text-ink">
                             {project.name}
                           </span>
-                          <RuntimeBadge runtime={project.runtimeType} />
                           <span className="shrink-0 font-mono text-[9px] text-subtle">
                             :{project.port ?? '-'}
                           </span>

@@ -13,7 +13,6 @@ import { ProjectConfigurationTab } from '@/components/projects/project-configura
 import { ProjectDeploymentsTab } from '@/components/projects/project-deployments-tab';
 import { ProjectMonitoringTab } from '@/components/projects/project-monitoring-tab';
 import { ProjectOverviewTab } from '@/components/projects/project-overview-tab';
-import { RuntimeBadge } from '@/components/projects/runtime-badge';
 import { StatusBadge } from '@/components/projects/status-badge';
 import { LogViewer } from '@/components/logs/log-viewer';
 import { Button } from '@/components/ui/button';
@@ -99,7 +98,6 @@ export function ProjectDetailPage() {
                 {data.name}
               </h1>
               <StatusBadge status={data.runtime.status} />
-              <RuntimeBadge runtime={data.runtimeType} />
             </div>
             <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[10.5px] text-subtle">
               <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">

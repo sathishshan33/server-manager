@@ -150,7 +150,6 @@ name).
   "repositoryUrl": "https://github.com/user/my-api.git",
   "branch": "main",
   "installDirectory": "/home/user/Server/my-api",
-  "runtimeType": "node",
   "executions": [
     { "id": "uuid", "label": "Install", "command": "npm install", "runner": false },
     { "id": "uuid", "label": "Build", "command": "npm run build", "runner": false },
@@ -216,7 +215,6 @@ set returns `409` so stale clients cannot drop or duplicate rows.
   "repositoryUrl": "https://github.com/user/my-api.git",
   "branch": "main",
   "installDirectory": "$HOME/Server/my-api",
-  "runtimeType": "node",
   "executions": [
     { "label": "Install", "command": "npm install", "runner": false },
     { "label": "Build", "command": "npm run build", "runner": false },
@@ -234,8 +232,8 @@ set returns `409` so stale clients cannot drop or duplicate rows.
 `sourceType` is `git` (default) or `local`. For `git`, `repositoryUrl` and `branch` are required and
 the install directory must be inside `SERVER_MANAGER_PROJECTS_ROOT`. For `local`, point
 `installDirectory` at an existing absolute directory anywhere on the host; Git fields are ignored.
-`runtimeType` is one of `node | python | bun | other`. `executions` requires at least one entry and
-exactly one runner; ids are generated when omitted. Returns `201` with the project.
+`executions` requires at least one entry and exactly one runner; ids are generated when omitted.
+Returns `201` with the project.
 
 ### `GET /api/projects/:id`
 

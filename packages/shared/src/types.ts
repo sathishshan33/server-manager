@@ -3,9 +3,6 @@
  * the React client so that the wire format cannot silently drift.
  */
 
-export const RUNTIME_TYPES = ['node', 'python', 'bun', 'other'] as const;
-export type RuntimeType = (typeof RUNTIME_TYPES)[number];
-
 export const PROJECT_SOURCE_TYPES = ['git', 'local'] as const;
 export type ProjectSourceType = (typeof PROJECT_SOURCE_TYPES)[number];
 
@@ -74,7 +71,6 @@ export interface ProjectDto {
   repositoryUrl: string;
   branch: string;
   installDirectory: string;
-  runtimeType: RuntimeType;
   /** Ordered deploy pipeline. Exactly one entry has runner = true. */
   executions: ProjectExecution[];
   /** Secret values are always returned masked by the API. */
@@ -319,7 +315,6 @@ export interface ProjectCreateInput {
   /** Required when sourceType is "git". Ignored for local folders. */
   branch?: string;
   installDirectory: string;
-  runtimeType: RuntimeType;
   /** Ordered pipeline; exactly one entry must be the runner. */
   executions: ProjectExecutionInput[];
   environmentVariables?: Record<string, string>;
