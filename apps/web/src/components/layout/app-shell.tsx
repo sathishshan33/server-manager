@@ -146,9 +146,9 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         className="pointer-events-none absolute inset-x-0 bottom-0 z-0 h-[280px] overflow-hidden"
       >
         <img
-          src="/jinx-sidebar.webp"
+          src="/jinx-sidebar-2.webp"
           alt=""
-          className="sidebar-character absolute -right-[30px] bottom-0 w-[220px] max-w-none select-none opacity-[0.85] mix-blend-screen"
+          className="absolute -right-[30px] bottom-0 w-[220px] max-w-none select-none opacity-[0.85] mix-blend-screen"
         />
       </div>
     </div>
