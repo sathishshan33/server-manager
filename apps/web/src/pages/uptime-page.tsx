@@ -324,7 +324,7 @@ export function UptimePage() {
       <PageHeader
         eyebrow="Reliability"
         title="Uptime"
-        description="A one-minute heartbeat for this server and its network path. Every check records its active interval, so changing the schedule never corrupts historical uptime."
+        description="Availability history for this server and its network path."
         actions={
           <>
             <Button
