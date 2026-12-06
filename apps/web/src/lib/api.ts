@@ -9,6 +9,7 @@ import type {
   ProjectCreateInput,
   ProjectDto,
   ProjectMetricsResponse,
+  ProjectReadmeResponse,
   ProjectReorderInput,
   ProjectUpdateInput,
   ProcessSessionDto,
@@ -133,6 +134,7 @@ export const api = {
       }),
     deployments: (id: string) =>
       request<DeploymentDto[]>(`/api/projects/${id}/deployments`),
+    readme: (id: string) => request<ProjectReadmeResponse>(`/api/projects/${id}/readme`),
     deployment: (id: string, deploymentId: string) =>
       request<DeploymentDto>(`/api/projects/${id}/deployments/${deploymentId}`),
     logs: (id: string, params: Record<string, string | number | undefined> = {}) => {

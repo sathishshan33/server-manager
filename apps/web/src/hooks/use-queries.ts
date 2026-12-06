@@ -35,6 +35,15 @@ export function useProjectDeployments(id: string | undefined) {
   });
 }
 
+export function useProjectReadme(id: string | undefined) {
+  return useQuery({
+    queryKey: ['project-readme', id],
+    queryFn: () => api.projects.readme(id as string),
+    enabled: Boolean(id),
+    staleTime: 15_000,
+  });
+}
+
 export function useAllDeployments() {
   return useQuery({
     queryKey: ['deployments'],

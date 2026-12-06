@@ -2,6 +2,7 @@ import { lstat, rm } from 'node:fs/promises';
 import type {
   ProjectCreateInput,
   ProjectDto,
+  ProjectReadmeResponse,
   ProjectSourceType,
   ProjectUpdateInput,
   RestartPolicy,
@@ -33,6 +34,7 @@ import {
   parseExecutions,
   serializeExecutions,
 } from './executions.js';
+import { readProjectReadme } from './readme.js';
 import {
   deleteProjectRow,
   findProjectByDirectory,
@@ -72,6 +74,11 @@ export class ProjectsService {
     const row = await findProjectRow(id);
     if (!row) throw new AppError('Project not found', { statusCode: 404, code: 'not_found' });
     return row;
+  }
+
+  async readReadme(id: string): Promise<ProjectReadmeResponse> {
+    const row = await this.getRow(id);
+    return readProjectReadme(row.installDirectory);
   }
 
   /**

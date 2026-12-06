@@ -239,6 +239,23 @@ Returns `201` with the project.
 
 Returns one project. `404` if missing.
 
+### `GET /api/projects/:id/readme`
+
+Reads the first `README` file found at the project root (`README.md`, `.markdown`, `.mdown`, `.mkd`,
+`.mdx`, `.txt`, or extensionless). Returns:
+
+```json
+{
+  "exists": true,
+  "fileName": "README.md",
+  "content": "# My API\n…",
+  "truncated": false
+}
+```
+
+`content` is capped at 512 KB (`truncated` is true when the file is larger). Missing or unreadable
+files return `exists: false`; symlinks and directories are ignored.
+
 ### `PATCH /api/projects/:id`
 
 Any subset of the create fields except `sourceType`, which is fixed at creation. Environment values

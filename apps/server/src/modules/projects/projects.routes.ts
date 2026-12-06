@@ -119,6 +119,11 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
     return service.get(id);
   });
 
+  app.get('/api/projects/:id/readme', guard, async (request) => {
+    const { id } = request.params as { id: string };
+    return service.readReadme(id);
+  });
+
   app.patch('/api/projects/:id', guard, async (request) => {
     const { id } = request.params as { id: string };
     const input = parseInput(updateSchema, request.body, 'Project update') as ProjectUpdateInput;

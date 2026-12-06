@@ -282,6 +282,14 @@ export interface ProjectMetricsResponse {
   samples: MetricSample[];
 }
 
+export interface ProjectReadmeResponse {
+  exists: boolean;
+  fileName: string | null;
+  content: string | null;
+  /** True when the file exceeded the server's read limit. */
+  truncated: boolean;
+}
+
 export interface GitStatus {
   isRepo: boolean;
   branch: string | null;
