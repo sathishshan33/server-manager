@@ -33,7 +33,7 @@ export function LogsPage() {
       <PageHeader
         eyebrow="Observability"
         title="Logs"
-        description="Live stdout, stderr, and supervisor events. Output is redacted, rotated on disk, and retained in MySQL."
+        description="Live stdout, stderr, and supervisor events. Output is redacted, rotated on disk, and pruned by retention."
         actions={
           selected ? (
             <Button variant="outline" size="sm" asChild>

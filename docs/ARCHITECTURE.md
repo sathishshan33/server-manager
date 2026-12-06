@@ -25,7 +25,7 @@ server-manager.service (user systemd)
 | `git` | Repository URL validation, clone/fetch/checkout/pull/status, argv-only execution. |
 | `deployments` | Serialized deployment pipeline, live logs, commit metadata, history. |
 | `processes` | Detached spawning, identity verification, stop/restart, adoption, auto-restart, sessions. |
-| `logs` | Disk file lifecycle, tailing, ANSI stripping, secret redaction, MySQL batches, rotation. |
+| `logs` | Disk file lifecycle, tailing, ANSI stripping, secret redaction, JSONL event history, rotation. |
 | `monitoring` | `/proc` process-tree CPU/RSS, host CPU/RAM, samples, overview composition. |
 | `realtime` | Authenticated WebSocket clients, per-project log subscriptions, overview broadcasts. |
 | `settings` | Runtime retention and supervisor defaults persisted in MySQL. |
@@ -96,8 +96,8 @@ seconds. If an adopted process exits, the session is marked lost and the auto-re
 
 ### Shutdown modes
 
-- **`preserve`** (default): stop log tailers, flush MySQL, leave applications running, exit. The next
-  daemon adopts them with zero downtime. Requires `KillMode=process` in the unit file.
+- **`preserve`** (default): stop log tailers, flush log files, leave applications running, exit. The
+  next daemon adopts them with zero downtime. Requires `KillMode=process` in the unit file.
 - **`stop`**: graceful SIGTERM/SIGKILL for every managed app while keeping `desired_state=running`;
   the next boot starts them again.
 
@@ -173,10 +173,11 @@ project, streamed line-by-line, redacted, and capped at 2 MiB in MySQL.
 - Disk paths: `$SERVER_MANAGER_DATA_DIR/logs/<project>/<session>.<stream>.log`.
 - The manager tails files with incremental reads; partial lines are flushed after inactivity.
 - Lines are ANSI-stripped, environment-secret-redacted, and capped at 16 KiB.
-- Persistence to MySQL is batched, with a bounded queue.
+- Structured events are appended to `<session>.events.jsonl` (or `project.events.jsonl` for
+  session-less system messages). The history API reads those files; there is no database log table.
 - Rotation is copy-truncate: copy the active file to `.1`, shift older archives, truncate the active
   file. Child file descriptors are opened with append semantics, so writes continue at the start.
-- Indexed logs and disk files are pruned according to runtime settings.
+- Log files are pruned according to the runtime retention setting.
 - **Clear display** in the UI only clears the browser buffer; it never deletes stored logs.
 
 ## Resource metrics
@@ -222,21 +223,19 @@ On non-Linux hosts, process-tree metrics intentionally report zero rather than f
 
 ## Database
 
-Nine tables (see `apps/server/src/db/schema.ts` and `apps/server/drizzle/`):
+Eight tables (see `apps/server/src/db/schema.ts` and `apps/server/drizzle/`):
 
 - `projects` — desired state and configuration; environment variables are AES-GCM ciphertext.
 - `process_sessions` — durable PID identity and lifecycle history.
 - `deployments` — commit, status, logs, trigger, timing.
-- `project_logs` — indexed log lines with cascading project and nullable session FKs.
 - `auth_sessions` — hashed session tokens, expiry, last seen.
 - `settings` — runtime manager configuration as JSON.
 - `resource_samples` — CPU/RSS/process count history.
 - `uptime_checks` — 365-day hot server/network heartbeat, latency, error, and recorded interval.
 - `uptime_checks_archive` — older heartbeat rows moved out nightly for direct database reads.
 
-Foreign keys cascade from projects. Project logs' session FK uses `ON DELETE SET NULL` so historical
-logs survive session cleanup. Indexes cover project/time access patterns, deployment history, session
-status, auth expiry, and resource history.
+Foreign keys cascade from projects. Indexes cover deployment history, session status, auth expiry,
+and resource history. Project application logs live only on disk.
 
 ## Security boundaries
 

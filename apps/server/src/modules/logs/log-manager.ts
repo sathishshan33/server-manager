@@ -11,12 +11,12 @@ import {
 } from 'node:fs/promises';
 import { openSync, closeSync, existsSync } from 'node:fs';
 import path from 'node:path';
-import type { LogEntry, LogType, ManagerSettings } from '@server-manager/shared';
+import type { LogEntry, ManagerSettings } from '@server-manager/shared';
 import { config } from '../../config.js';
 import { redactSecrets } from '../../lib/crypto.js';
 import { events } from '../../lib/events.js';
 import { logger } from '../../lib/logger.js';
-import { insertLogs, deleteOldLogs } from './logs.repository.js';
+import { appendLogEvents, type PendingLogEvent } from './log-files.js';
 
 const MAX_LINE_LENGTH = 16_384;
 const FLUSH_INTERVAL_MS = 450;
@@ -41,13 +41,7 @@ interface SessionTailer {
   lastRotationCheck: number;
 }
 
-interface PendingLog {
-  projectId: string;
-  sessionId: string | null;
-  logType: LogType;
-  message: string;
-  timestamp: Date;
-}
+type PendingLog = PendingLogEvent;
 
 const ANSI_PATTERN =
   // eslint-disable-next-line no-control-regex
@@ -248,7 +242,8 @@ export class LogManager {
     this.pending.push({
       projectId: tailer.projectId,
       sessionId: tailer.sessionId,
-      logType: stream.stream,
+      sessionUuid: tailer.sessionUuid,
+      type: stream.stream,
       message,
       timestamp,
     });
@@ -260,6 +255,7 @@ export class LogManager {
   async recordSystem(projectId: string, sessionId: string | null, message: string): Promise<void> {
     const clean = cleanLogLine(message, this.secrets.get(projectId) ?? []);
     const timestamp = new Date();
+    const tailer = sessionId ? this.tails.get(sessionId) : undefined;
     const entry: LogEntry = {
       projectId,
       sessionId,
@@ -270,21 +266,19 @@ export class LogManager {
     this.pending.push({
       projectId,
       sessionId,
-      logType: 'system',
+      sessionUuid: tailer?.sessionUuid ?? null,
+      type: 'system',
       message: clean,
       timestamp,
     });
     events.emit('log', entry);
     this.ensureFlushTimer();
-    if (sessionId) {
-      const tailer = this.tails.get(sessionId);
-      if (tailer) {
-        await appendFile(
-          this.sessionFile(projectId, tailer.sessionUuid, 'system'),
-          `[${timestamp.toISOString()}] ${clean}\n`,
-          { mode: 0o640 },
-        ).catch(() => undefined);
-      }
+    if (tailer) {
+      await appendFile(
+        this.sessionFile(projectId, tailer.sessionUuid, 'system'),
+        `[${timestamp.toISOString()}] ${clean}\n`,
+        { mode: 0o640 },
+      ).catch(() => undefined);
     }
   }
 
@@ -303,7 +297,7 @@ export class LogManager {
     try {
       while (this.pending.length > 0) {
         const batch = this.pending.splice(0, 250);
-        await insertLogs(batch);
+        await appendLogEvents(batch);
       }
     } catch (error) {
       logger.error({ err: error }, 'failed to persist project logs');
@@ -351,11 +345,7 @@ export class LogManager {
     const projects = await readdir(config.logDir, { withFileTypes: true }).catch(() => []);
     for (const project of projects) {
       if (!project.isDirectory()) continue;
-      const projectId = project.name;
-      await deleteOldLogs(projectId, cutoff).catch((error: unknown) =>
-        logger.warn({ err: error, projectId }, 'failed to prune database logs'),
-      );
-      const dir = path.join(config.logDir, projectId);
+      const dir = path.join(config.logDir, project.name);
       const files = await readdir(dir).catch(() => []);
       for (const file of files) {
         const filePath = path.join(dir, file);

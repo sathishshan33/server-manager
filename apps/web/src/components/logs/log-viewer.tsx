@@ -202,7 +202,7 @@ export function LogViewer({
     try {
       const older = await api.projects.logs(projectId, {
         limit: 500,
-        beforeId: Number(nextCursor),
+        before: nextCursor,
       });
       const mapped = older.logs.map(toDisplay);
       seenRef.current = new Set([...seenRef.current, ...mapped.map((entry) => entry.key)]);

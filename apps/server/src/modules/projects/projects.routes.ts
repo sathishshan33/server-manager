@@ -1,10 +1,10 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import type { LogType, ProjectUpdateInput } from '@server-manager/shared';
+import type { ProjectUpdateInput } from '@server-manager/shared';
 import { parseInput, parseLogTypes } from '../../lib/http.js';
 import { NotFoundError } from '../../lib/errors.js';
 import { toDeploymentDto } from '../../lib/format.js';
-import { exportLogs, queryLogs } from '../logs/logs.repository.js';
+import { exportProjectLogs, queryProjectLogs } from '../logs/log-files.js';
 import { getDeployment, listDeployments } from '../deployments/deployments.repository.js';
 import { listSessions } from '../processes/sessions.repository.js';
 import { getProjectSamples } from '../monitoring/metrics.repository.js';
@@ -76,7 +76,7 @@ const deleteSchema = z
 
 const logsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(2000).default(500),
-  beforeId: z.coerce.number().int().positive().optional(),
+  before: z.string().max(256).optional(),
   types: z.string().optional(),
   search: z.string().max(200).optional(),
 });
@@ -196,37 +196,21 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
     const { id } = request.params as { id: string };
     await service.get(id);
     const query = parseInput(logsQuerySchema, request.query, 'Log query');
-    const result = await queryLogs({
-      projectId: id,
+    return queryProjectLogs(id, {
       limit: query.limit,
-      beforeId: query.beforeId,
+      before: query.before,
       types: parseLogTypes(query.types),
       search: query.search,
     });
-    return {
-      logs: result.rows.map((row) => ({
-        id: row.id,
-        projectId: row.projectId,
-        sessionId: row.sessionId,
-        type: row.logType as LogType,
-        message: row.message,
-        timestamp: row.timestamp.toISOString(),
-      })),
-      nextCursor: result.nextCursor,
-    };
   });
 
   app.get('/api/projects/:id/logs/download', downloadGuard, async (request, reply) => {
     const { id } = request.params as { id: string };
     const project = await service.get(id);
     const query = parseLogTypes((request.query as { types?: string }).types);
-    const rows = await exportLogs({ projectId: id, types: query });
+    const rows = await exportProjectLogs(id, query);
     const body = rows
-      .reverse()
-      .map(
-        (row) =>
-          `[${row.timestamp.toISOString()}] [${row.logType}] ${row.message}`,
-      )
+      .map((row) => `[${row.timestamp}] [${row.type}] ${row.message}`)
       .join('\n');
     reply
       .header('Content-Type', 'text/plain; charset=utf-8')

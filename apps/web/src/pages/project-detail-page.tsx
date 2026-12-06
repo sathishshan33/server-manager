@@ -184,7 +184,7 @@ export function ProjectDetailPage() {
               <div>
                 <h2 className="text-[14px] font-medium text-ink">Live output</h2>
                 <p className="mt-1 text-[11px] text-subtle">
-                  Streamed from the process&apos;s stdout and stderr, persisted to disk and MySQL.
+                  Streamed from the process&apos;s stdout and stderr, persisted to disk.
                 </p>
               </div>
               <Button variant="outline" size="sm" onClick={() => setTab('monitoring')}>

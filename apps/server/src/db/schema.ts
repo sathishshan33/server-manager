@@ -104,27 +104,6 @@ export const deployments = mysqlTable(
   ],
 );
 
-export const projectLogs = mysqlTable(
-  'project_logs',
-  {
-    id: bigint('id', { mode: 'number', unsigned: true }).autoincrement().primaryKey(),
-    projectId: varchar('project_id', { length: 36 })
-      .notNull()
-      .references(() => projects.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
-    sessionId: varchar('session_id', { length: 36 }).references(() => processSessions.id, {
-      onDelete: 'set null',
-      onUpdate: 'cascade',
-    }),
-    logType: mysqlEnum('log_type', ['stdout', 'stderr', 'system']).notNull(),
-    message: text('message').notNull(),
-    timestamp: datetime('timestamp', { fsp: 3 }).notNull().default(sql`CURRENT_TIMESTAMP(3)`),
-  },
-  (table) => [
-    index('project_logs_project_timestamp_idx').on(table.projectId, table.timestamp),
-    index('project_logs_session_idx').on(table.sessionId),
-  ],
-);
-
 export const authSessions = mysqlTable(
   'auth_sessions',
   {
@@ -198,7 +177,6 @@ export type ProjectRow = typeof projects.$inferSelect;
 export type ProjectInsert = typeof projects.$inferInsert;
 export type ProcessSessionRow = typeof processSessions.$inferSelect;
 export type DeploymentRow = typeof deployments.$inferSelect;
-export type ProjectLogRow = typeof projectLogs.$inferSelect;
 export type ResourceSampleRow = typeof resourceSamples.$inferSelect;
 export type UptimeCheckRow = typeof uptimeChecks.$inferSelect;
 export type UptimeArchivedCheckRow = typeof uptimeChecksArchive.$inferSelect;

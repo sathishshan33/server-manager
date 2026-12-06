@@ -64,6 +64,13 @@
       "when": 1796581339837,
       "tag": "0008_drop_project_runtime",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "5",
+      "when": 1796585170244,
+      "tag": "0009_drop_project_logs",
+      "breakpoints": true
     }
   ]
 }

@@ -42,8 +42,8 @@ systemd --user: server-manager.service
 ```
 
 Applications write stdout/stderr directly to append-only files owned by the supervisor. The daemon
-tails those files, redacts configured secrets, persists indexed lines to MySQL, and broadcasts live
-lines over WebSocket. Logs therefore survive the daemon and remain available after adoption.
+tails those files, redacts configured secrets, writes structured log events to disk, and broadcasts
+live lines over WebSocket. Logs therefore survive the daemon and remain available after adoption.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the recovery model, process identity checks, and
 deployment pipeline.
@@ -118,8 +118,8 @@ deployment pipeline.
 - Live terminal viewer with search, stdout/stderr/system filters, follow/pause, clear display,
   older-page loading, and download.
 - Per-session disk files with copy-truncate rotation.
-- MySQL log index with configurable retention.
-- Environment values are redacted before logs hit disk, MySQL, or the browser.
+- File-based log history with configurable retention.
+- Environment values are redacted before logs hit disk or the browser.
 
 ### Uptime
 
@@ -415,7 +415,7 @@ apps/server/src
 ├── modules/git/              clone/fetch/checkout/status, no shell
 ├── modules/processes/        supervisor, sessions, PID identity
 ├── modules/deployments/      deployment pipeline
-├── modules/logs/             disk tailer, rotation, MySQL index
+├── modules/logs/             disk tailer, rotation, event history
 ├── modules/monitoring/       /proc metrics, overview
 ├── modules/realtime/         authenticated WebSocket hub
 ├── modules/settings/         runtime manager settings

@@ -362,7 +362,7 @@ Deployment fields:
 Query params:
 
 - `limit` — 1–2000, default 500.
-- `beforeId` — return logs with id lower than this (older page).
+- `before` — opaque cursor from a previous response (older page).
 - `types` — comma list of `stdout,stderr,system`.
 - `search` — substring search, max 200 chars.
 
@@ -372,7 +372,6 @@ Response:
 {
   "logs": [
     {
-      "id": 123,
       "projectId": "uuid",
       "sessionId": "uuid",
       "type": "stdout",
@@ -380,28 +379,30 @@ Response:
       "timestamp": "2026-01-01T00:00:00.000Z"
     }
   ],
-  "nextCursor": "120"
+  "nextCursor": "eyJ0IjoiMjAyNi0wMS0wMVQwMDowMDowMC4wMDBaIiwiZiI6…"
 }
 ```
 
-`nextCursor` is the oldest id in this page when more records exist. Pass it as `beforeId` to load
-older lines.
+`nextCursor` is an opaque cursor for the oldest line in this page when more records exist. Pass it
+as `before` to load older lines.
 
 ### `GET /api/projects/:id/logs/download?types=stdout,stderr`
 
-Downloads a `text/plain` attachment built from the latest 20,000 stored lines.
+Downloads a `text/plain` attachment built from the latest 20,000 log events.
 
 ### `GET /api/logs`
 
-Cross-project recent logs. Query: `limit`, `beforeId`, `projectId`, `types`, `search`. Each log also
-has `projectName` when the project still exists.
+Cross-project recent logs. Query: `limit`, `before`, `projectId`, `types`, `search`.
 
 Log files are stored at:
 
 ```text
 $SERVER_MANAGER_DATA_DIR/logs/<project-id>/<session-uuid>.{stdout,stderr,system}.log
+$SERVER_MANAGER_DATA_DIR/logs/<project-id>/<session-uuid>.events.jsonl
+$SERVER_MANAGER_DATA_DIR/logs/<project-id>/project.events.jsonl
 ```
 
+The `.events.jsonl` files back the history API; raw streams are kept for tailing and rotation.
 Rotated copies use `.1`, `.2`, etc. Rotation is copy-truncate so child file descriptors remain valid.
 
 ---
@@ -475,6 +476,17 @@ Returns `[{ "name": "main", "current": true, "remote": false }]`.
 
 Any subset. Values are validated and persisted in MySQL. When auto-restart is disabled, existing
 crash timers already scheduled may still run once; the setting is checked when scheduling.
+
+### `POST /api/settings/maintenance`
+
+Runs the midnight maintenance immediately. Requires auth and is limited to two runs per minute.
+It archives uptime checks older than 365 days and deletes old database backup files. Returns:
+
+```json
+{ "archived": 120, "deleted": 2 }
+```
+
+Returns `409 maintenance_running` if another maintenance run is already in progress.
 
 ### `POST /api/settings/database-dump`
 
@@ -607,5 +619,6 @@ The dashboard subscribes to a project once for both application log and deployme
 - Project files and commands are validated server-side.
 - Environment variable values are masked in every API response.
 - Secret values are redacted from stdout/stderr, system logs, deployment logs, and HTTP errors.
-- Deleting a project cascades process sessions, deployments, logs, and resource samples in MySQL.
-  The installation directory is deleted only with explicit typed confirmation.
+- Deleting a project cascades process sessions, deployments, and resource samples in MySQL, and
+  removes the project's log directory from disk. The installation directory is deleted only with
+  explicit typed confirmation.
