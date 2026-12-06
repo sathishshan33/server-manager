@@ -1,6 +1,8 @@
 import { asc, inArray, lt } from 'drizzle-orm';
+import type { MaintenanceRunResult } from '@server-manager/shared';
 import { db } from '../../db/client.js';
 import { uptimeChecks, uptimeChecksArchive } from '../../db/schema.js';
+import { AppError } from '../../lib/errors.js';
 import { logger } from '../../lib/logger.js';
 import { cleanupDatabaseBackups } from '../settings/database-backup.js';
 
@@ -78,27 +80,54 @@ export class UptimeArchiver {
     if (this.running) return;
     this.running = true;
     try {
-      try {
-        const archived = await archiveOldUptimeChecks();
-        if (archived > 0) {
-          logger.info({ archived, reason }, 'archived uptime checks older than 365 days');
-        }
-      } catch (error) {
-        logger.error({ err: error, reason }, 'failed to archive old uptime checks');
-      }
-
-      if (reason === 'midnight') {
-        try {
-          const deleted = await cleanupDatabaseBackups();
-          if (deleted > 0) {
-            logger.info({ deleted, reason }, 'deleted old database backup files');
-          }
-        } catch (error) {
-          logger.error({ err: error, reason }, 'failed to clean database backup files');
-        }
-      }
+      await this.archiveChecks(reason);
+      if (reason === 'midnight') await this.cleanupBackups(reason);
     } finally {
       this.running = false;
+    }
+  }
+
+  /** Run both maintenance tasks on demand from the UI. */
+  async runNow(): Promise<MaintenanceRunResult> {
+    if (this.running) {
+      throw new AppError('Maintenance is already running', {
+        statusCode: 409,
+        code: 'maintenance_running',
+      });
+    }
+    this.running = true;
+    try {
+      const archived = await this.archiveChecks('manual');
+      const deleted = await this.cleanupBackups('manual');
+      return { archived, deleted };
+    } finally {
+      this.running = false;
+    }
+  }
+
+  private async archiveChecks(reason: string): Promise<number> {
+    try {
+      const archived = await archiveOldUptimeChecks();
+      if (archived > 0) {
+        logger.info({ archived, reason }, 'archived uptime checks older than 365 days');
+      }
+      return archived;
+    } catch (error) {
+      logger.error({ err: error, reason }, 'failed to archive old uptime checks');
+      return 0;
+    }
+  }
+
+  private async cleanupBackups(reason: string): Promise<number> {
+    try {
+      const deleted = await cleanupDatabaseBackups();
+      if (deleted > 0) {
+        logger.info({ deleted, reason }, 'deleted old database backup files');
+      }
+      return deleted;
+    } catch (error) {
+      logger.error({ err: error, reason }, 'failed to clean database backup files');
+      return 0;
     }
   }
 

@@ -355,6 +355,13 @@ export interface ManagerSettings {
   defaultStopTimeoutMs: number;
 }
 
+export interface MaintenanceRunResult {
+  /** Uptime rows moved from the hot table into the archive. */
+  archived: number;
+  /** Database backup files removed from disk. */
+  deleted: number;
+}
+
 export type UptimeNetworkState = 'ok' | 'down' | 'unknown';
 
 export interface UptimeCheckDto {

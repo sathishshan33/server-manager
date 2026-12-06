@@ -99,6 +99,7 @@ export async function createApplication(): Promise<ServerManagerApplication> {
   app.decorate('resourceMonitor', resourceMonitor);
   app.decorate('realtimeHub', realtimeHub);
   app.decorate('uptimeMonitor', uptimeMonitor);
+  app.decorate('uptimeArchiver', uptimeArchiver);
   app.decorate('shutdownDaemon', async () => undefined);
 
   await app.register(cookie, { secret: config.sessionSecret });

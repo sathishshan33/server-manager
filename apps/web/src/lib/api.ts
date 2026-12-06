@@ -4,6 +4,7 @@ import type {
   GitBranch,
   GitStatus,
   LogsResponse,
+  MaintenanceRunResult,
   ManagerSettings,
   OverviewResponse,
   ProjectCreateInput,
@@ -178,6 +179,11 @@ export const api = {
       }),
     prepareDatabaseDump: () =>
       request<DatabaseDumpDto>('/api/settings/database-dump', {
+        method: 'POST',
+        body: jsonBody({}),
+      }),
+    runMaintenance: () =>
+      request<MaintenanceRunResult>('/api/settings/maintenance', {
         method: 'POST',
         body: jsonBody({}),
       }),

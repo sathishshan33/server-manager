@@ -78,3 +78,21 @@ export function useRunUptimeCheck() {
     },
   });
 }
+
+export function useRunMaintenance() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: api.settings.runMaintenance,
+    onSuccess: (result) => {
+      void queryClient.invalidateQueries({ queryKey: ['uptime'] });
+      toast.success('Maintenance complete', {
+        description: `${result.archived} uptime rows archived · ${result.deleted} backup files removed`,
+      });
+    },
+    onError: (error) => {
+      toast.error('Maintenance failed', {
+        description: error instanceof Error ? error.message : 'Unknown error',
+      });
+    },
+  });
+}

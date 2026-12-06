@@ -11,11 +11,13 @@ import {
   LockKeyhole,
   LogOut,
   MemoryStick,
+  RefreshCw,
   RotateCcw,
   Save,
   ServerCog,
   ShieldCheck,
   Timer,
+  Wrench,
 } from 'lucide-react';
 import type { DaemonInfo, ManagerSettings, SystemMetrics } from '@server-manager/shared';
 import { PageHeader } from '@/components/layout/page-header';
@@ -28,6 +30,7 @@ import { toast } from 'sonner';
 import { useAuth } from '@/hooks/use-auth';
 import { useManagerSettings, useOverview } from '@/hooks/use-queries';
 import { useUpdateSettings } from '@/hooks/use-project-actions';
+import { useRunMaintenance } from '@/hooks/use-uptime';
 import { api } from '@/lib/api';
 import { cn, formatBytes, formatUptime } from '@/lib/utils';
 
@@ -37,6 +40,7 @@ const SECTIONS = [
   { id: 'security', label: 'Security', icon: ShieldCheck },
   { id: 'system', label: 'System', icon: ServerCog },
   { id: 'database', label: 'Database', icon: Database },
+  { id: 'maintenance', label: 'Maintenance', icon: Wrench },
   { id: 'account', label: 'Account', icon: KeyRound },
 ] as const;
 
@@ -208,6 +212,8 @@ export function SettingsPage() {
               preparingBackup={preparingBackup}
               onPrepareBackup={() => void prepareBackup()}
             />
+          ) : activeSection === 'maintenance' ? (
+            <MaintenanceSection />
           ) : (
             <AccountSection username={user?.username} onLogout={() => void handleLogout()} />
           )}
@@ -225,15 +231,15 @@ function LogsSection({ form, set }: { form: ManagerSettings | null; set: SetSett
       <CardHeader className="border-b border-line/70 pb-3.5">
         <CardTitle>Retention &amp; rotation</CardTitle>
         <p className="text-[10.5px] leading-5 text-subtle">
-          Application logs live on disk and are indexed in MySQL. Rotation keeps running processes
-          attached while old files are pruned.
+          Application logs live on disk. Rotation keeps running processes attached while old files
+          are pruned.
         </p>
       </CardHeader>
       <div className="divide-y divide-line/50">
         <NumberSetting
           id="log-retention"
           title="Log retention"
-          description="Delete indexed logs and rotated files older than this."
+          description="Delete log files older than this."
           value={form.logRetentionDays}
           min={1}
           max={365}
@@ -458,6 +464,68 @@ function DatabaseSection({
           </Button>
         </div>
       </CardContent>
+    </Card>
+  );
+}
+
+function MaintenanceSection() {
+  const runMaintenance = useRunMaintenance();
+
+  return (
+    <Card className="overflow-hidden">
+      <CardHeader className="border-b border-line/70 pb-3.5">
+        <CardTitle>Scheduled maintenance</CardTitle>
+        <p className="text-[10.5px] leading-5 text-subtle">
+          Runs automatically every day at midnight. Trigger it now if you need it sooner.
+        </p>
+      </CardHeader>
+      <div className="divide-y divide-line/50">
+        <div className="flex gap-3 px-4 py-3.5">
+          <div className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded border border-line bg-elevated">
+            <Layers className="h-3 w-3 text-subtle" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11.5px] font-medium text-muted">Archive old uptime checks</div>
+            <p className="mt-0.5 text-[10.5px] leading-5 text-subtle">
+              Move checks older than 365 days from the hot table into the archive table.
+            </p>
+          </div>
+        </div>
+        <div className="flex gap-3 px-4 py-3.5">
+          <div className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded border border-line bg-elevated">
+            <Database className="h-3 w-3 text-subtle" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11.5px] font-medium text-muted">Delete old database backups</div>
+            <p className="mt-0.5 text-[10.5px] leading-5 text-subtle">
+              Remove <span className="font-mono text-[10px]">server-manager-backup-*.sql</span> files
+              that are not currently downloading.
+            </p>
+          </div>
+        </div>
+      </div>
+      <div className="flex flex-col gap-3 border-t border-line/70 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <div className="text-[11.5px] font-medium text-muted">Run maintenance now</div>
+          <p className="mt-0.5 text-[10.5px] leading-5 text-subtle">
+            Executes both tasks immediately.
+          </p>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          className="shrink-0"
+          onClick={() => runMaintenance.mutate()}
+          disabled={runMaintenance.isPending}
+        >
+          {runMaintenance.isPending ? (
+            <span className="h-3 w-3 animate-spin rounded-full border border-current border-t-transparent" />
+          ) : (
+            <RefreshCw className="h-3.5 w-3.5" />
+          )}
+          {runMaintenance.isPending ? 'Running…' : 'Run now'}
+        </Button>
+      </div>
     </Card>
   );
 }

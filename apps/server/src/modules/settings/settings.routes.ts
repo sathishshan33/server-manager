@@ -35,6 +35,15 @@ export async function registerSettingsRoutes(app: FastifyInstance): Promise<void
   });
 
   app.post(
+    '/api/settings/maintenance',
+    {
+      preHandler: requireAuth,
+      config: { rateLimit: { max: 2, timeWindow: '1 minute' } },
+    },
+    async () => app.uptimeArchiver.runNow(),
+  );
+
+  app.post(
     '/api/settings/database-dump',
     {
       preHandler: requireAuth,
