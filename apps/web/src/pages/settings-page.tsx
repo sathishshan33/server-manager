@@ -1,11 +1,13 @@
 import * as React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  Activity,
   Cpu,
   Database,
   Download,
   HardDrive,
   KeyRound,
+  Layers,
   LockKeyhole,
   LogOut,
   MemoryStick,
@@ -15,7 +17,7 @@ import {
   ShieldCheck,
   Timer,
 } from 'lucide-react';
-import type { ManagerSettings } from '@server-manager/shared';
+import type { DaemonInfo, ManagerSettings, SystemMetrics } from '@server-manager/shared';
 import { PageHeader } from '@/components/layout/page-header';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -27,7 +29,22 @@ import { useAuth } from '@/hooks/use-auth';
 import { useManagerSettings, useOverview } from '@/hooks/use-queries';
 import { useUpdateSettings } from '@/hooks/use-project-actions';
 import { api } from '@/lib/api';
-import { formatBytes, formatUptime } from '@/lib/utils';
+import { cn, formatBytes, formatUptime } from '@/lib/utils';
+
+const SECTIONS = [
+  { id: 'logs', label: 'Logs & metrics', icon: Layers },
+  { id: 'supervision', label: 'Supervision', icon: Activity },
+  { id: 'security', label: 'Security', icon: ShieldCheck },
+  { id: 'system', label: 'System', icon: ServerCog },
+  { id: 'database', label: 'Database', icon: Database },
+  { id: 'account', label: 'Account', icon: KeyRound },
+] as const;
+
+type SectionId = (typeof SECTIONS)[number]['id'];
+type SetSetting = <K extends keyof ManagerSettings>(
+  key: K,
+  value: ManagerSettings[K],
+) => void;
 
 export function SettingsPage() {
   const overview = useOverview();
@@ -35,6 +52,7 @@ export function SettingsPage() {
   const updateSettings = useUpdateSettings();
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [form, setForm] = React.useState<ManagerSettings | null>(null);
   const [preparingBackup, setPreparingBackup] = React.useState(false);
 
@@ -42,14 +60,38 @@ export function SettingsPage() {
     if (settingsQuery.data) setForm(settingsQuery.data);
   }, [settingsQuery.data]);
 
-  const set = <K extends keyof ManagerSettings>(key: K, value: ManagerSettings[K]) => {
+  const requested = searchParams.get('section');
+  const activeSection: SectionId = SECTIONS.some((section) => section.id === requested)
+    ? (requested as SectionId)
+    : 'logs';
+
+  const setSection = (section: SectionId) => {
+    const next = new URLSearchParams(searchParams);
+    next.set('section', section);
+    setSearchParams(next, { replace: true });
+  };
+
+  const set: SetSetting = (key, value) => {
     setForm((current) => (current ? { ...current, [key]: value } : current));
   };
 
-  const save = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!form) return;
-    await updateSettings.mutateAsync(form);
+  const dirty = React.useMemo(
+    () =>
+      Boolean(
+        form &&
+          settingsQuery.data &&
+          JSON.stringify(form) !== JSON.stringify(settingsQuery.data),
+      ),
+    [form, settingsQuery.data],
+  );
+
+  const save = async () => {
+    if (!form || updateSettings.isPending) return;
+    try {
+      await updateSettings.mutateAsync(form);
+    } catch {
+      // The mutation reports the failure with a toast.
+    }
   };
 
   const handleLogout = async () => {
@@ -86,311 +128,452 @@ export function SettingsPage() {
         eyebrow="Configuration"
         title="Settings"
         description="Daemon status, retention limits, process supervision defaults, and operator security."
+        actions={
+          <Button
+            onClick={() => void save()}
+            disabled={!form || !dirty || updateSettings.isPending}
+          >
+            {updateSettings.isPending ? (
+              <span className="h-3 w-3 animate-spin rounded-full border border-current border-t-transparent" />
+            ) : (
+              <Save className="h-3.5 w-3.5" />
+            )}
+            Save changes
+          </Button>
+        }
       />
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
-        <div className="space-y-4">
-          <Card>
-            <CardHeader className="border-b border-line/70 pb-3.5">
-              <CardTitle>Log retention &amp; rotation</CardTitle>
-              <p className="mt-0.5 text-[10.5px] leading-5 text-subtle">
-                Application logs live on disk and are indexed in MySQL. Server-manager rotates active files
-                with copy-truncate so running processes keep their append handles.
-              </p>
-            </CardHeader>
-            <CardContent className="p-4">
-              {!form ? (
-                <div className="py-8 text-center text-[11px] text-subtle">Loading settings…</div>
-              ) : (
-                <form onSubmit={(event) => void save(event)} className="space-y-4">
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="retention" hint="1–365 days">
-                        Log retention
-                      </Label>
-                      <Input
-                        id="retention"
-                        type="number"
-                        min={1}
-                        max={365}
-                        value={form.logRetentionDays}
-                        onChange={(event) => set('logRetentionDays', Number(event.target.value))}
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="max-files" hint="rotated copies">
-                        Files per stream
-                      </Label>
-                      <Input
-                        id="max-files"
-                        type="number"
-                        min={1}
-                        max={100}
-                        value={form.logMaxFiles}
-                        onChange={(event) => set('logMaxFiles', Number(event.target.value))}
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="max-size" hint="per file">
-                        Rotate after
-                      </Label>
-                      <div className="relative">
-                        <Input
-                          id="max-size"
-                          type="number"
-                          min={1}
-                          max={500}
-                          value={Math.round(form.logMaxFileBytes / (1024 * 1024))}
-                          onChange={(event) =>
-                            set(
-                              'logMaxFileBytes',
-                              Math.max(1, Number(event.target.value)) * 1024 * 1024,
-                            )
-                          }
-                          className="pr-10"
-                        />
-                        <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 font-mono text-[9px] text-subtle">
-                          MiB
-                        </span>
-                      </div>
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="metric-retention" hint="1–2160 hours">
-                        Metrics retention
-                      </Label>
-                      <div className="relative">
-                        <Input
-                          id="metric-retention"
-                          type="number"
-                          min={1}
-                          max={2160}
-                          value={form.metricsRetentionHours}
-                          onChange={(event) =>
-                            set('metricsRetentionHours', Number(event.target.value))
-                          }
-                          className="pr-14"
-                        />
-                        <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 font-mono text-[9px] text-subtle">
-                          hours
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="h-px bg-line/70" />
-
-                  <div className="flex items-center justify-between gap-4 rounded-md border border-line px-3.5 py-3">
-                    <div>
-                      <Label className="normal-case tracking-normal text-[12px] text-ink">
-                        Automatic restarts
-                      </Label>
-                      <p className="mt-1 text-[10.5px] leading-5 text-subtle">
-                        Allow the supervisor to restart crashed processes according to each project
-                        policy.
-                      </p>
-                    </div>
-                    <Switch
-                      checked={form.autoRestartEnabled}
-                      onCheckedChange={(checked) => set('autoRestartEnabled', checked)}
-                    />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label htmlFor="stop-timeout" hint="SIGTERM → SIGKILL">
-                      Default graceful stop timeout
-                    </Label>
-                    <div className="relative max-w-[240px]">
-                      <Input
-                        id="stop-timeout"
-                        type="number"
-                        min={500}
-                        max={120000}
-                        step={500}
-                        value={form.defaultStopTimeoutMs}
-                        onChange={(event) =>
-                          set('defaultStopTimeoutMs', Number(event.target.value))
-                        }
-                        className="pr-10"
-                      />
-                      <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 font-mono text-[9px] text-subtle">
-                        ms
-                      </span>
-                    </div>
-                    <p className="text-[9.5px] leading-4 text-subtle">
-                      New projects inherit this value. Existing projects keep their own timeout.
-                    </p>
-                  </div>
-
-                  <div className="flex justify-end border-t border-line pt-4">
-                    <Button type="submit" disabled={updateSettings.isPending}>
-                      {updateSettings.isPending ? (
-                        <span className="h-3 w-3 animate-spin rounded-full border border-current border-t-transparent" />
-                      ) : (
-                        <Save className="h-3.5 w-3.5" />
-                      )}
-                      Save settings
-                    </Button>
-                  </div>
-                </form>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="border-b border-line/70 pb-3.5">
-              <CardTitle>Security posture</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3 p-4">
-              <SecurityRow
-                icon={LockKeyhole}
-                title="Localhost binding"
-                value={daemon ? `${daemon.host}:${daemon.port}` : '-'}
-                ok={daemon?.host === '127.0.0.1' || daemon?.host === 'localhost'}
-                note={
-                  daemon?.host === '127.0.0.1' || daemon?.host === 'localhost'
-                    ? 'Only reachable from this machine unless proxied.'
-                    : 'The daemon is bound to a non-loopback address. Ensure a firewall and TLS proxy protect it.'
-                }
-              />
-              <SecurityRow
-                icon={KeyRound}
-                title="Authentication"
-                value="bcrypt + MySQL sessions"
-                ok
-                note="Single operator account. Session cookies are httpOnly and SameSite=strict."
-              />
-              <SecurityRow
-                icon={ShieldCheck}
-                title="Environment secrets"
-                value="AES-256-GCM at rest"
-                ok
-                note="Secrets are masked in API responses and redacted from captured output."
-              />
-              <SecurityRow
-                icon={ShieldCheck}
-                title="Command execution"
-                value="spawn without a shell"
-                ok
-                note="Shell metacharacters are rejected. Signalling requires PID + start-time + session validation."
-              />
-            </CardContent>
-          </Card>
-        </div>
-
-        <div className="space-y-4">
-          <Card>
-            <CardHeader className="border-b border-line/70 pb-3.5">
-              <div className="flex items-center justify-between">
-                <CardTitle>Daemon</CardTitle>
-                <span className="flex items-center gap-1.5 font-mono text-[8.5px] uppercase tracking-[0.08em] text-success">
-                  <span className="h-1 w-1 rounded-full bg-success" /> online
-                </span>
-              </div>
-            </CardHeader>
-            <CardContent className="p-0">
-              <SettingRow icon={ServerCog} label="Version" value={daemon?.version ?? '-'} />
-              <SettingRow icon={Cpu} label="PID" value={daemon ? String(daemon.pid) : '-'} />
-              <SettingRow
-                icon={Timer}
-                label="Uptime"
-                value={daemon ? formatUptime(daemon.uptimeSeconds) : '-'}
-              />
-              <SettingRow
-                icon={RotateCcw}
-                label="Shutdown mode"
-                value={daemon?.shutdownMode ?? '-'}
-              />
-              <SettingRow
-                icon={Database}
-                label="Database"
-                value="MySQL · connected"
-              />
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="border-b border-line/70 pb-3.5">
-              <CardTitle>Database backup</CardTitle>
-            </CardHeader>
-            <CardContent className="p-4">
-              <Button
-                variant="outline"
-                size="sm"
-                className="w-full"
-                onClick={() => void prepareBackup()}
-                disabled={preparingBackup}
-              >
-                {preparingBackup ? (
-                  <span className="h-3 w-3 animate-spin rounded-full border border-current border-t-transparent" />
-                ) : (
-                  <Download className="h-3.5 w-3.5" />
-                )}
-                {preparingBackup ? 'Preparing backup' : 'Download SQL backup'}
-              </Button>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="border-b border-line/70 pb-3.5">
-              <CardTitle>Host</CardTitle>
-            </CardHeader>
-            <CardContent className="p-0">
-              <SettingRow icon={ServerCog} label="Platform" value={system?.platform ?? '-'} />
-              <SettingRow icon={Cpu} label="Architecture" value={system?.arch ?? '-'} />
-              <SettingRow icon={Cpu} label="CPU cores" value={system ? String(system.cpuCores) : '-'} />
-              <SettingRow
-                icon={MemoryStick}
-                label="Memory"
-                value={
-                  system
-                    ? `${formatBytes(system.memoryUsedBytes)} / ${formatBytes(system.memoryTotalBytes)}`
-                    : '-'
-                }
-              />
-              <SettingRow
-                icon={HardDrive}
-                label="Node runtime"
-                value={system?.nodeVersion ?? '-'}
-              />
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="border-b border-line/70 pb-3.5">
-              <CardTitle>Operator</CardTitle>
-            </CardHeader>
-            <CardContent className="p-4">
-              <div className="flex items-center gap-3">
-                <div className="grid h-9 w-9 place-items-center rounded-full border border-line-strong bg-elevated text-[11px] font-semibold uppercase text-muted">
-                  {user?.username.slice(0, 2) ?? 'AD'}
-                </div>
-                <div>
-                  <div className="text-[12px] font-medium text-ink">{user?.username}</div>
-                  <div className="text-[10px] text-subtle">Administrator</div>
-                </div>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="ml-auto"
-                  onClick={() => void handleLogout()}
+      <div className="grid gap-4 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-5">
+        <aside className="lg:sticky lg:top-[68px] lg:self-start">
+          <nav
+            aria-label="Settings sections"
+            className="flex items-center gap-1 overflow-x-auto rounded-lg border border-line bg-panel/60 p-1 lg:flex-col lg:items-stretch lg:overflow-visible"
+          >
+            <div className="hidden px-2.5 pb-1.5 pt-1 font-mono text-[9px] uppercase tracking-[0.12em] text-subtle lg:block">
+              Settings
+            </div>
+            {SECTIONS.map((section) => {
+              const Icon = section.icon;
+              const active = section.id === activeSection;
+              return (
+                <button
+                  key={section.id}
+                  type="button"
+                  onClick={() => setSection(section.id)}
+                  aria-current={active ? 'page' : undefined}
+                  className={cn(
+                    'flex shrink-0 items-center gap-2 rounded-[5px] px-2.5 py-2 text-left text-[11.5px] font-medium transition-colors lg:w-full',
+                    active
+                      ? 'bg-elevated text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]'
+                      : 'text-subtle hover:bg-white/[0.03] hover:text-muted',
+                  )}
                 >
-                  <LogOut className="h-3.5 w-3.5" />
-                  Sign out
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
+                  <Icon
+                    className={cn(
+                      'h-3.5 w-3.5 shrink-0',
+                      active ? 'text-accent' : 'text-subtle/70',
+                    )}
+                    strokeWidth={1.8}
+                  />
+                  <span className="whitespace-nowrap">{section.label}</span>
+                </button>
+              );
+            })}
+          </nav>
 
-          <div className="rounded-lg border border-line/70 bg-panel/40 p-4">
-            <div className="font-mono text-[9px] uppercase tracking-[0.12em] text-subtle">Server-manager</div>
-            <p className="mt-2 text-[10.5px] leading-5 text-subtle">
-              A self-hosted Git deployment and process manager. One systemd user service, one
-              daemon, many supervised applications.
-            </p>
-          </div>
+          {daemon ? (
+            <div className="mt-3 hidden rounded-lg border border-line bg-panel/40 p-3 lg:block">
+              <div className="flex items-center gap-2 text-[10px] text-muted">
+                <span className="h-1.5 w-1.5 rounded-full bg-success shadow-[0_0_7px_rgba(94,234,212,0.5)]" />
+                Daemon online
+              </div>
+              <div className="mt-1.5 font-mono text-[9px] text-subtle">
+                v{daemon.version} · PID {daemon.pid}
+              </div>
+            </div>
+          ) : null}
+        </aside>
+
+        <div className="min-w-0 max-w-[980px]">
+          {activeSection === 'logs' ? (
+            <LogsSection form={form} set={set} />
+          ) : activeSection === 'supervision' ? (
+            <SupervisionSection form={form} set={set} />
+          ) : activeSection === 'security' ? (
+            <SecuritySection daemon={daemon} />
+          ) : activeSection === 'system' ? (
+            <SystemSection daemon={daemon} system={system} />
+          ) : activeSection === 'database' ? (
+            <DatabaseSection
+              preparingBackup={preparingBackup}
+              onPrepareBackup={() => void prepareBackup()}
+            />
+          ) : (
+            <AccountSection username={user?.username} onLogout={() => void handleLogout()} />
+          )}
         </div>
       </div>
     </div>
+  );
+}
+
+function LogsSection({ form, set }: { form: ManagerSettings | null; set: SetSetting }) {
+  if (!form) return <SettingsLoading />;
+
+  return (
+    <Card className="overflow-hidden">
+      <CardHeader className="border-b border-line/70 pb-3.5">
+        <CardTitle>Retention &amp; rotation</CardTitle>
+        <p className="text-[10.5px] leading-5 text-subtle">
+          Application logs live on disk and are indexed in MySQL. Rotation keeps running processes
+          attached while old files are pruned.
+        </p>
+      </CardHeader>
+      <div className="divide-y divide-line/50">
+        <NumberSetting
+          id="log-retention"
+          title="Log retention"
+          description="Delete indexed logs and rotated files older than this."
+          value={form.logRetentionDays}
+          min={1}
+          max={365}
+          unit="days"
+          onChange={(value) => set('logRetentionDays', value)}
+        />
+        <NumberSetting
+          id="log-max-files"
+          title="Files per stream"
+          description="Rotated copies kept for stdout and stderr."
+          value={form.logMaxFiles}
+          min={1}
+          max={100}
+          unit="files"
+          onChange={(value) => set('logMaxFiles', value)}
+        />
+        <NumberSetting
+          id="log-max-size"
+          title="Rotate after"
+          description="Size threshold before an active log file rotates."
+          value={Math.round(form.logMaxFileBytes / (1024 * 1024))}
+          min={1}
+          max={500}
+          unit="MiB"
+          onChange={(value) => set('logMaxFileBytes', Math.max(1, value) * 1024 * 1024)}
+        />
+        <NumberSetting
+          id="metrics-retention"
+          title="Metrics retention"
+          description="How long CPU and memory samples are kept."
+          value={form.metricsRetentionHours}
+          min={1}
+          max={2160}
+          unit="hours"
+          onChange={(value) => set('metricsRetentionHours', value)}
+        />
+      </div>
+    </Card>
+  );
+}
+
+function SupervisionSection({ form, set }: { form: ManagerSettings | null; set: SetSetting }) {
+  if (!form) return <SettingsLoading />;
+
+  return (
+    <Card className="overflow-hidden">
+      <CardHeader className="border-b border-line/70 pb-3.5">
+        <CardTitle>Process supervision</CardTitle>
+        <p className="text-[10.5px] leading-5 text-subtle">
+          Global defaults applied by the daemon when supervising project runners.
+        </p>
+      </CardHeader>
+      <div className="divide-y divide-line/50">
+        <ToggleSetting
+          title="Automatic restarts"
+          description="Let the supervisor restart crashed processes according to each project policy."
+          checked={form.autoRestartEnabled}
+          onCheckedChange={(checked) => set('autoRestartEnabled', checked)}
+        />
+        <NumberSetting
+          id="stop-timeout"
+          title="Default graceful stop timeout"
+          description="SIGTERM, then SIGKILL after this timeout. New projects inherit this value."
+          value={form.defaultStopTimeoutMs}
+          min={500}
+          max={120000}
+          step={500}
+          unit="ms"
+          onChange={(value) => set('defaultStopTimeoutMs', value)}
+        />
+      </div>
+    </Card>
+  );
+}
+
+function SecuritySection({ daemon }: { daemon: DaemonInfo | undefined }) {
+  return (
+    <Card className="overflow-hidden">
+      <CardHeader className="border-b border-line/70 pb-3.5">
+        <CardTitle>Security posture</CardTitle>
+        <p className="text-[10.5px] leading-5 text-subtle">
+          How this daemon, its sessions, and project secrets are protected.
+        </p>
+      </CardHeader>
+      <CardContent className="space-y-3 p-4">
+        <SecurityRow
+          icon={LockKeyhole}
+          title="Localhost binding"
+          value={daemon ? `${daemon.host}:${daemon.port}` : '-'}
+          ok={daemon?.host === '127.0.0.1' || daemon?.host === 'localhost'}
+          note={
+            daemon?.host === '127.0.0.1' || daemon?.host === 'localhost'
+              ? 'Only reachable from this machine unless proxied.'
+              : 'The daemon is bound to a non-loopback address. Ensure a firewall and TLS proxy protect it.'
+          }
+        />
+        <SecurityRow
+          icon={KeyRound}
+          title="Authentication"
+          value="bcrypt + MySQL sessions"
+          ok
+          note="Single operator account. Session cookies are httpOnly and SameSite=strict."
+        />
+        <SecurityRow
+          icon={ShieldCheck}
+          title="Environment secrets"
+          value="AES-256-GCM at rest"
+          ok
+          note="Secrets are masked in API responses and redacted from captured output."
+        />
+        <SecurityRow
+          icon={ShieldCheck}
+          title="Command execution"
+          value="spawn without a shell"
+          ok
+          note="Shell metacharacters are rejected. Signalling requires PID + start-time + session validation."
+        />
+      </CardContent>
+    </Card>
+  );
+}
+
+function SystemSection({
+  daemon,
+  system,
+}: {
+  daemon: DaemonInfo | undefined;
+  system: SystemMetrics | undefined;
+}) {
+  return (
+    <div className="grid gap-3 md:grid-cols-2">
+      <Card className="overflow-hidden">
+        <CardHeader className="border-b border-line/70 pb-3.5">
+          <CardTitle>Daemon</CardTitle>
+        </CardHeader>
+        <CardContent className="p-0">
+          <SettingRow icon={ServerCog} label="Version" value={daemon?.version ?? '-'} />
+          <SettingRow icon={Cpu} label="PID" value={daemon ? String(daemon.pid) : '-'} />
+          <SettingRow
+            icon={Timer}
+            label="Uptime"
+            value={daemon ? formatUptime(daemon.uptimeSeconds) : '-'}
+          />
+          <SettingRow
+            icon={RotateCcw}
+            label="Shutdown mode"
+            value={daemon?.shutdownMode ?? '-'}
+          />
+          <SettingRow icon={Database} label="Database" value="MySQL · connected" />
+        </CardContent>
+      </Card>
+
+      <Card className="overflow-hidden">
+        <CardHeader className="border-b border-line/70 pb-3.5">
+          <CardTitle>Host</CardTitle>
+        </CardHeader>
+        <CardContent className="p-0">
+          <SettingRow icon={ServerCog} label="Platform" value={system?.platform ?? '-'} />
+          <SettingRow icon={Cpu} label="Architecture" value={system?.arch ?? '-'} />
+          <SettingRow
+            icon={Cpu}
+            label="CPU cores"
+            value={system ? String(system.cpuCores) : '-'}
+          />
+          <SettingRow
+            icon={MemoryStick}
+            label="Memory"
+            value={
+              system
+                ? `${formatBytes(system.memoryUsedBytes)} / ${formatBytes(system.memoryTotalBytes)}`
+                : '-'
+            }
+          />
+          <SettingRow
+            icon={HardDrive}
+            label="Node runtime"
+            value={system?.nodeVersion ?? '-'}
+          />
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function DatabaseSection({
+  preparingBackup,
+  onPrepareBackup,
+}: {
+  preparingBackup: boolean;
+  onPrepareBackup: () => void;
+}) {
+  return (
+    <Card>
+      <CardHeader className="border-b border-line/70 pb-3.5">
+        <CardTitle>Database backup</CardTitle>
+        <p className="text-[10.5px] leading-5 text-subtle">
+          Create a consistent MySQL dump and download it to this browser. Files are retained until
+          the next cleanup cycle.
+        </p>
+      </CardHeader>
+      <CardContent className="p-4">
+        <div className="flex flex-col gap-3 rounded-md border border-line bg-white/[0.012] p-3.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <div className="text-[11.5px] font-medium text-muted">Full SQL dump</div>
+            <p className="mt-0.5 text-[10.5px] leading-4 text-subtle">
+              Includes projects, deployments, logs metadata, settings, and uptime history.
+            </p>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            className="shrink-0"
+            onClick={onPrepareBackup}
+            disabled={preparingBackup}
+          >
+            {preparingBackup ? (
+              <span className="h-3 w-3 animate-spin rounded-full border border-current border-t-transparent" />
+            ) : (
+              <Download className="h-3.5 w-3.5" />
+            )}
+            {preparingBackup ? 'Preparing backup' : 'Download SQL backup'}
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function AccountSection({
+  username,
+  onLogout,
+}: {
+  username: string | undefined;
+  onLogout: () => void;
+}) {
+  return (
+    <Card>
+      <CardHeader className="border-b border-line/70 pb-3.5">
+        <CardTitle>Operator</CardTitle>
+        <p className="text-[10.5px] leading-5 text-subtle">
+          The single administrator account that can access this daemon.
+        </p>
+      </CardHeader>
+      <CardContent className="p-4">
+        <div className="flex items-center gap-3">
+          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-line-strong bg-elevated text-[11px] font-semibold uppercase text-muted">
+            {username?.slice(0, 2) ?? 'AD'}
+          </div>
+          <div className="min-w-0">
+            <div className="truncate text-[12px] font-medium text-ink">{username}</div>
+            <div className="text-[10px] text-subtle">Administrator</div>
+          </div>
+          <Button variant="outline" size="sm" className="ml-auto shrink-0" onClick={onLogout}>
+            <LogOut className="h-3.5 w-3.5" />
+            Sign out
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function NumberSetting({
+  id,
+  title,
+  description,
+  value,
+  min,
+  max,
+  step,
+  unit,
+  onChange,
+}: {
+  id: string;
+  title: string;
+  description: string;
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  unit: string;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+      <div className="min-w-0">
+        <Label
+          htmlFor={id}
+          className="normal-case tracking-normal text-[12px] font-medium text-ink"
+        >
+          {title}
+        </Label>
+        <p className="mt-0.5 text-[10.5px] leading-4 text-subtle">{description}</p>
+      </div>
+      <div className="relative w-full shrink-0 sm:w-[170px]">
+        <Input
+          id={id}
+          type="number"
+          min={min}
+          max={max}
+          step={step}
+          value={value}
+          onChange={(event) => onChange(Number(event.target.value))}
+          className="h-9 pr-14 text-right font-mono text-[12px]"
+        />
+        <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 font-mono text-[9px] uppercase tracking-wide text-subtle">
+          {unit}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function ToggleSetting({
+  title,
+  description,
+  checked,
+  onCheckedChange,
+}: {
+  title: string;
+  description: string;
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-4 px-4 py-3.5">
+      <div className="min-w-0">
+        <div className="text-[12px] font-medium text-ink">{title}</div>
+        <p className="mt-0.5 text-[10.5px] leading-4 text-subtle">{description}</p>
+      </div>
+      <Switch checked={checked} onCheckedChange={onCheckedChange} />
+    </div>
+  );
+}
+
+function SettingsLoading() {
+  return (
+    <Card>
+      <div className="py-12 text-center text-[11px] text-subtle">Loading settings…</div>
+    </Card>
   );
 }
 
@@ -415,9 +598,7 @@ function SecurityRow({
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-[11px] font-medium text-muted">{title}</span>
-          <span
-            className={`font-mono text-[9px] ${ok ? 'text-success/80' : 'text-warning'}`}
-          >
+          <span className={`font-mono text-[9px] ${ok ? 'text-success/80' : 'text-warning'}`}>
             {value}
           </span>
         </div>
