@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   Activity,
   Boxes,
@@ -7,7 +7,6 @@ import {
   Gauge,
   HeartPulse,
   LayoutDashboard,
-  LogOut,
   Menu,
   Rocket,
   ScrollText,
@@ -16,7 +15,6 @@ import {
 } from 'lucide-react';
 import { Brand } from '@/components/brand';
 import { Button } from '@/components/ui/button';
-import { useAuth } from '@/hooks/use-auth';
 import { useOverview } from '@/hooks/use-queries';
 import { useRealtime } from '@/hooks/use-realtime';
 import { cn, formatUptime } from '@/lib/utils';
@@ -43,15 +41,8 @@ const TITLES: Array<{ match: RegExp; label: string }> = [
 ];
 
 function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
-  const { user, logout } = useAuth();
   const overview = useOverview();
   const { connectionState } = useRealtime();
-  const navigate = useNavigate();
-
-  const handleLogout = async () => {
-    await logout();
-    navigate('/login', { replace: true });
-  };
 
   const running = overview.data?.stats.runningProjects ?? 0;
   const total = overview.data?.stats.totalProjects ?? 0;
@@ -150,28 +141,6 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
               <span>PID {overview.data.daemon.pid}</span>
             </div>
           ) : null}
-        </div>
-      </div>
-
-      <div className="border-t border-line/70 p-3">
-        <div className="flex items-center gap-2.5 rounded-md px-1 py-1">
-          <div className="flex h-7 w-7 items-center justify-center rounded-full border border-line-strong bg-elevated text-[10px] font-semibold uppercase text-muted">
-            {user?.username.slice(0, 2) ?? 'AD'}
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-[11.5px] font-medium text-ink">
-              {user?.username ?? 'admin'}
-            </div>
-            <div className="text-[9.5px] text-subtle">Local operator</div>
-          </div>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            onClick={() => void handleLogout()}
-            aria-label="Sign out"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-          </Button>
         </div>
       </div>
     </div>
