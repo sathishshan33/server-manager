@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Boxes,
   ChevronDown,
@@ -16,6 +16,7 @@ import {
   TriangleAlert,
 } from 'lucide-react';
 import type { ProjectDto } from '@server-manager/shared';
+import { DeploymentsPanel } from '@/components/deployments/deployments-panel';
 import { PageHeader } from '@/components/layout/page-header';
 import { AddProjectDialog } from '@/components/projects/project-form';
 import { ProjectActions } from '@/components/projects/project-actions';
@@ -24,6 +25,7 @@ import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useReorderProjects } from '@/hooks/use-project-actions';
 import { useProjects } from '@/hooks/use-queries';
 import { cn, formatBytes, formatCpu, relativeTime, repositoryLabel } from '@/lib/utils';
@@ -45,6 +47,23 @@ export function ProjectsPage() {
   const projects = useProjects();
   const reorder = useReorderProjects();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedTab = searchParams.get('tab');
+  const activeTab = requestedTab === 'deployments' ? 'deployments' : 'projects';
+
+  const setActiveTab = React.useCallback(
+    (value: string) => {
+      const next = new URLSearchParams(searchParams);
+      if (value === 'projects') {
+        next.delete('tab');
+      } else {
+        next.set('tab', value);
+      }
+      setSearchParams(next, { replace: true });
+    },
+    [searchParams, setSearchParams],
+  );
+
   const [filter, setFilter] = React.useState<Filter>('all');
   const [search, setSearch] = React.useState('');
   const [view, setView] = React.useState<ViewMode>(readStoredView);
@@ -118,7 +137,7 @@ export function ProjectsPage() {
       <PageHeader
         eyebrow="Inventory"
         title="Projects"
-        description="Every application is a child process of the Server-manager daemon. Register repositories, deploy them, and manage their lifecycle here."
+        description="Manage registered repositories, child processes, and deployment history."
         actions={
           <AddProjectDialog
             trigger={
@@ -132,6 +151,13 @@ export function ProjectsPage() {
         }
       />
 
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
+        <TabsList>
+          <TabsTrigger value="projects">Projects</TabsTrigger>
+          <TabsTrigger value="deployments">Deployments</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="projects">
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-1 rounded-lg border border-line bg-panel/60 p-1">
           {(
@@ -277,6 +303,12 @@ export function ProjectsPage() {
           onReorder={handleReorder}
         />
       )}
+        </TabsContent>
+
+        <TabsContent value="deployments">
+          <DeploymentsPanel />
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

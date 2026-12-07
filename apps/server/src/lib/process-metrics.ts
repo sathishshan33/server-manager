@@ -59,6 +59,19 @@ interface ProcNode {
   rssBytes: number;
 }
 
+/** Normalize /proc CPU ticks across all cores into a 0-100% host CPU percentage. */
+export function normalizeCpuPercent(
+  cpuTicks: number,
+  elapsedSeconds: number,
+  cpuCount: number,
+): number {
+  const safeCores = Math.max(1, cpuCount);
+  const safeElapsed = Math.max(0.05, elapsedSeconds);
+  const raw = (cpuTicks / CLOCK_TICKS / safeElapsed / safeCores) * 100;
+  const clamped = Math.min(100, Math.max(0, raw));
+  return Math.round(clamped * 10) / 10;
+}
+
 /** Sample CPU/memory for a set of process trees using /proc. Linux only. */
 export class LinuxProcessSampler {
   private previous = new Map<number, number>();
@@ -104,9 +117,9 @@ export class LinuxProcessSampler {
         current.set(pid, node.cpuTicks);
         for (const child of children.get(pid) ?? []) stack.push(child.pid);
       }
-      const cpuPercent = (cpuTicks / CLOCK_TICKS / elapsedSeconds) * 100;
+      const cpuPercent = normalizeCpuPercent(cpuTicks, elapsedSeconds, os.cpus().length);
       result.set(root, {
-        cpuPercent: Math.round(cpuPercent * 10) / 10,
+        cpuPercent,
         memoryBytes,
         processCount,
       });
@@ -155,32 +168,29 @@ async function readAllProcesses(): Promise<Map<number, ProcNode>> {
   return nodes;
 }
 
-let previousCpu = os.cpus().map((cpu) => ({ ...cpu.times }));
+const MIN_CPU_SAMPLE_MS = 1_500;
 let previousCoreCpu = os.cpus().map((cpu) => ({ ...cpu.times }));
 let previousCoreCpuAt = Date.now();
+let cachedCoreUsage: { usagePercent: number; cores: number[] } = {
+  usagePercent: 0,
+  cores: previousCoreCpu.map(() => 0),
+};
 
 export function systemCpuPercent(): number {
-  const current = os.cpus().map((cpu) => ({ ...cpu.times }));
-  let idleDelta = 0;
-  let totalDelta = 0;
-  for (let i = 0; i < current.length; i += 1) {
-    const nowTimes = current[i];
-    const before = previousCpu[i];
-    if (!nowTimes || !before) continue;
-    const nowTotal = nowTimes.user + nowTimes.nice + nowTimes.sys + nowTimes.irq + nowTimes.idle;
-    const beforeTotal = before.user + before.nice + before.sys + before.irq + before.idle;
-    idleDelta += nowTimes.idle - before.idle;
-    totalDelta += nowTotal - beforeTotal;
-  }
-  previousCpu = current;
-  if (totalDelta <= 0) return 0;
-  return Math.min(100, Math.max(0, Math.round((1 - idleDelta / totalDelta) * 1000) / 10));
+  return systemCpuCoreUsage().usagePercent;
 }
 
 export function systemCpuCoreUsage(): { usagePercent: number; cores: number[] } {
-  const current = os.cpus().map((cpu) => ({ ...cpu.times }));
   const now = Date.now();
   const sampleWindow = now - previousCoreCpuAt;
+  if (sampleWindow < MIN_CPU_SAMPLE_MS) {
+    return {
+      usagePercent: cachedCoreUsage.usagePercent,
+      cores: [...cachedCoreUsage.cores],
+    };
+  }
+
+  const current = os.cpus().map((cpu) => ({ ...cpu.times }));
   previousCoreCpuAt = now;
   const cores: number[] = [];
   let totalIdle = 0;
@@ -208,13 +218,21 @@ export function systemCpuCoreUsage(): { usagePercent: number; cores: number[] } 
 
   previousCoreCpu = current;
   if (sampleWindow > 10_000) {
-    return { usagePercent: 0, cores: cores.map(() => 0) };
+    cachedCoreUsage = { usagePercent: 0, cores: cores.map(() => 0) };
+    return {
+      usagePercent: cachedCoreUsage.usagePercent,
+      cores: [...cachedCoreUsage.cores],
+    };
   }
   const usagePercent =
     totalAll > 0
       ? Math.min(100, Math.max(0, Math.round((1 - totalIdle / totalAll) * 1000) / 10))
       : 0;
-  return { usagePercent, cores };
+  cachedCoreUsage = { usagePercent, cores };
+  return {
+    usagePercent: cachedCoreUsage.usagePercent,
+    cores: [...cachedCoreUsage.cores],
+  };
 }
 
 function readMountUsage(

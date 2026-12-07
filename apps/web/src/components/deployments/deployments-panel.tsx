@@ -8,7 +8,6 @@ import {
   Search,
 } from 'lucide-react';
 import type { DeploymentDto, DeploymentStatus } from '@server-manager/shared';
-import { PageHeader } from '@/components/layout/page-header';
 import { DeploymentLogDialog } from '@/components/deployments/deployment-log-dialog';
 import { DeploymentStatusBadge } from '@/components/deployments/deployment-status';
 import { DeployDialog } from '@/components/projects/deploy-dialog';
@@ -16,8 +15,7 @@ import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useAllDeployments } from '@/hooks/use-queries';
-import { useProject } from '@/hooks/use-queries';
+import { useAllDeployments, useProject } from '@/hooks/use-queries';
 import { cn, compactHash, relativeTime } from '@/lib/utils';
 
 const FILTERS: Array<{ value: 'all' | DeploymentStatus; label: string }> = [
@@ -27,7 +25,7 @@ const FILTERS: Array<{ value: 'all' | DeploymentStatus; label: string }> = [
   { value: 'running', label: 'Running' },
 ];
 
-export function DeploymentsPage() {
+export function DeploymentsPanel() {
   const deployments = useAllDeployments();
   const navigate = useNavigate();
   const [filter, setFilter] = React.useState<'all' | DeploymentStatus>('all');
@@ -50,19 +48,7 @@ export function DeploymentsPage() {
   });
 
   return (
-    <div className="animate-fade-in">
-      <PageHeader
-        eyebrow="Release log"
-        title="Deployments"
-        description="A complete trail of clone, fetch, build and restart activity across every project."
-        actions={
-          <Button variant="outline" size="sm" onClick={() => void deployments.refetch()}>
-            <RotateCcw className={cn('h-3.5 w-3.5', deployments.isFetching && 'animate-spin')} />
-            Refresh
-          </Button>
-        }
-      />
-
+    <div>
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-1 rounded-lg border border-line bg-panel/60 p-1">
           {FILTERS.map((entry) => (
@@ -79,14 +65,20 @@ export function DeploymentsPage() {
             </button>
           ))}
         </div>
-        <div className="relative sm:w-[280px]">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-subtle" />
-          <Input
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search deployments"
-            className="h-8 pl-8 text-[12px]"
-          />
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1 sm:w-[280px] sm:flex-none">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-subtle" />
+            <Input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search deployments"
+              className="h-8 pl-8 text-[12px]"
+            />
+          </div>
+          <Button variant="outline" size="sm" onClick={() => void deployments.refetch()}>
+            <RotateCcw className={cn('h-3.5 w-3.5', deployments.isFetching && 'animate-spin')} />
+            Refresh
+          </Button>
         </div>
       </div>
 
@@ -176,91 +168,93 @@ export function DeploymentsPage() {
               ))}
             </div>
             <div className="hidden overflow-x-auto md:block">
-            <table className="w-full min-w-[820px] text-left">
-              <thead>
-                <tr className="border-b border-line text-[9.5px] uppercase tracking-[0.07em] text-subtle">
-                  <th className="px-4 py-2.5 font-medium">Project</th>
-                  <th className="px-3 py-2.5 font-medium">Commit</th>
-                  <th className="px-3 py-2.5 font-medium">Status</th>
-                  <th className="px-3 py-2.5 font-medium">Trigger</th>
-                  <th className="px-3 py-2.5 font-medium">Started</th>
-                  <th className="px-3 py-2.5 font-medium">Duration</th>
-                  <th className="px-4 py-2.5 text-right font-medium">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((deployment: DeploymentDto) => (
-                  <tr key={deployment.id} className="border-b border-line/50 last:border-b-0">
-                    <td className="px-4 py-3">
-                      <button
-                        type="button"
-                        className="text-left text-[11.5px] font-medium text-ink hover:text-accent"
-                        onClick={() => navigate(`/projects/${deployment.projectId}?tab=deployments`)}
-                      >
-                        {deployment.projectName ?? 'Project'}
-                      </button>
-                      <div className="mt-0.5 font-mono text-[9px] text-subtle">
-                        {deployment.branch}
-                      </div>
-                    </td>
-                    <td className="max-w-[280px] px-3 py-3">
-                      <div className="flex items-start gap-2">
-                        <GitCommitHorizontal className="mt-0.5 h-3.5 w-3.5 shrink-0 text-subtle/60" />
-                        <div className="min-w-0">
-                          <div className="font-mono text-[10px] text-muted">
-                            {compactHash(deployment.commitHash)}
-                          </div>
-                          <div className="mt-0.5 truncate text-[10px] text-subtle">
-                            {deployment.commitMessage ?? 'No commit message'}
+              <table className="w-full min-w-[820px] text-left">
+                <thead>
+                  <tr className="border-b border-line text-[9.5px] uppercase tracking-[0.07em] text-subtle">
+                    <th className="px-4 py-2.5 font-medium">Project</th>
+                    <th className="px-3 py-2.5 font-medium">Commit</th>
+                    <th className="px-3 py-2.5 font-medium">Status</th>
+                    <th className="px-3 py-2.5 font-medium">Trigger</th>
+                    <th className="px-3 py-2.5 font-medium">Started</th>
+                    <th className="px-3 py-2.5 font-medium">Duration</th>
+                    <th className="px-4 py-2.5 text-right font-medium">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filtered.map((deployment: DeploymentDto) => (
+                    <tr key={deployment.id} className="border-b border-line/50 last:border-b-0">
+                      <td className="px-4 py-3">
+                        <button
+                          type="button"
+                          className="text-left text-[11.5px] font-medium text-ink hover:text-accent"
+                          onClick={() =>
+                            navigate(`/projects/${deployment.projectId}?tab=deployments`)
+                          }
+                        >
+                          {deployment.projectName ?? 'Project'}
+                        </button>
+                        <div className="mt-0.5 font-mono text-[9px] text-subtle">
+                          {deployment.branch}
+                        </div>
+                      </td>
+                      <td className="max-w-[280px] px-3 py-3">
+                        <div className="flex items-start gap-2">
+                          <GitCommitHorizontal className="mt-0.5 h-3.5 w-3.5 shrink-0 text-subtle/60" />
+                          <div className="min-w-0">
+                            <div className="font-mono text-[10px] text-muted">
+                              {compactHash(deployment.commitHash)}
+                            </div>
+                            <div className="mt-0.5 truncate text-[10px] text-subtle">
+                              {deployment.commitMessage ?? 'No commit message'}
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    </td>
-                    <td className="px-3 py-3">
-                      <DeploymentStatusBadge status={deployment.status} />
-                    </td>
-                    <td className="px-3 py-3 text-[10px] capitalize text-subtle">
-                      {deployment.trigger}
-                    </td>
-                    <td className="px-3 py-3 font-mono text-[9.5px] text-subtle">
-                      {relativeTime(deployment.startedAt)}
-                    </td>
-                    <td className="px-3 py-3 font-mono text-[9.5px] text-subtle">
-                      {deployment.durationMs !== null
-                        ? `${(deployment.durationMs / 1000).toFixed(1)}s`
-                        : '-'}
-                    </td>
-                    <td className="px-3 py-2">
-                      <div className="flex items-center justify-end gap-1">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setSelectedDeployment(deployment.id)}
-                        >
-                          <Eye className="h-3.5 w-3.5" />
-                          Logs
-                        </Button>
-                        {deployment.commitHash && deployment.branch !== 'local' ? (
+                      </td>
+                      <td className="px-3 py-3">
+                        <DeploymentStatusBadge status={deployment.status} />
+                      </td>
+                      <td className="px-3 py-3 text-[10px] capitalize text-subtle">
+                        {deployment.trigger}
+                      </td>
+                      <td className="px-3 py-3 font-mono text-[9.5px] text-subtle">
+                        {relativeTime(deployment.startedAt)}
+                      </td>
+                      <td className="px-3 py-3 font-mono text-[9.5px] text-subtle">
+                        {deployment.durationMs !== null
+                          ? `${(deployment.durationMs / 1000).toFixed(1)}s`
+                          : '-'}
+                      </td>
+                      <td className="px-3 py-2">
+                        <div className="flex items-center justify-end gap-1">
                           <Button
                             variant="ghost"
                             size="sm"
-                            onClick={() =>
-                              setRedeploy({
-                                projectId: deployment.projectId,
-                                commitHash: deployment.commitHash as string,
-                              })
-                            }
+                            onClick={() => setSelectedDeployment(deployment.id)}
                           >
-                            <RotateCcw className="h-3.5 w-3.5" />
-                            Redeploy
+                            <Eye className="h-3.5 w-3.5" />
+                            Logs
                           </Button>
-                        ) : null}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                          {deployment.commitHash && deployment.branch !== 'local' ? (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() =>
+                                setRedeploy({
+                                  projectId: deployment.projectId,
+                                  commitHash: deployment.commitHash as string,
+                                })
+                              }
+                            >
+                              <RotateCcw className="h-3.5 w-3.5" />
+                              Redeploy
+                            </Button>
+                          ) : null}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </>
         )}

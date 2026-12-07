@@ -1,3 +1,4 @@
+import os from 'node:os';
 import type { ManagerSettings, SystemMetrics } from '@server-manager/shared';
 import { logger } from '../../lib/logger.js';
 import { LinuxProcessSampler, systemMetrics } from '../../lib/process-metrics.js';
@@ -67,8 +68,10 @@ export class ResourceMonitor {
       Math.max(0, cpu.system - this.previousDaemonCpu.system);
     this.previousDaemonCpu = cpu;
     this.previousDaemonCpuAt = now;
+    const cpuCount = Math.max(1, os.cpus().length);
+    const rawCpuPercent = (deltaMicros / (elapsedMs * 1000) / cpuCount) * 100;
     this.daemonMetrics = {
-      cpuPercent: Math.round((deltaMicros / (elapsedMs * 1000)) * 1000) / 10,
+      cpuPercent: Math.min(100, Math.max(0, Math.round(rawCpuPercent * 10) / 10)),
       memoryBytes: process.memoryUsage().rss,
     };
   }

@@ -10,7 +10,6 @@ import {
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
-  Rocket,
   ScrollText,
   Settings2,
   X,
@@ -36,7 +35,6 @@ const NAV_ITEMS = [
   { to: '/uptime', label: 'Uptime', icon: HeartPulse, end: false },
   { to: '/system', label: 'System Monitor', icon: Gauge, end: false },
   { to: '/projects', label: 'Projects', icon: Boxes, end: false },
-  { to: '/deployments', label: 'Deployments', icon: Rocket, end: false },
   { to: '/logs', label: 'Logs', icon: ScrollText, end: false },
   { to: '/settings', label: 'Settings', icon: Settings2, end: false },
 ] as const;
@@ -46,7 +44,6 @@ const TITLES: Array<{ match: RegExp; label: string }> = [
   { match: /^\/projects/, label: 'Projects' },
   { match: /^\/uptime/, label: 'Uptime' },
   { match: /^\/system/, label: 'System Monitor' },
-  { match: /^\/deployments/, label: 'Deployments' },
   { match: /^\/logs/, label: 'Logs' },
   { match: /^\/settings/, label: 'Settings' },
   { match: /^\/$/, label: 'Overview' },
