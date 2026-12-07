@@ -20,6 +20,7 @@ const executionSchema = z
     id: z.string().min(1).max(64).optional(),
     label: z.string().max(120).optional(),
     command: z.string().min(1).max(4096),
+    workingDirectory: z.string().max(4096).optional(),
     runner: z.boolean().optional(),
   })
   .strict();
