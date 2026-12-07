@@ -59,30 +59,12 @@ export async function registerFirewallRoutes(app: FastifyInstance): Promise<void
   );
 
   app.post(
-    '/api/firewall/disable',
-    {
-      preHandler: requireAuth,
-      config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
-    },
-    async () => runFirewallAction({ action: 'disable' }),
-  );
-
-  app.post(
     '/api/firewall/reload',
     {
       preHandler: requireAuth,
       config: { rateLimit: { max: 30, timeWindow: '1 minute' } },
     },
     async () => runFirewallAction({ action: 'reload' }),
-  );
-
-  app.post(
-    '/api/firewall/reset',
-    {
-      preHandler: requireAuth,
-      config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
-    },
-    async () => runFirewallAction({ action: 'reset' }),
   );
 
   app.patch(

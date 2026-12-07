@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   Plus,
   RefreshCw,
-  RotateCcw,
   Shield,
   ShieldAlert,
   ShieldCheck,
@@ -48,11 +47,9 @@ import {
 import {
   useAddFirewallRule,
   useDeleteFirewallRule,
-  useDisableFirewall,
   useEnableFirewall,
   useFirewallStatus,
   useReloadFirewall,
-  useResetFirewall,
   useUpdateFirewallDefaults,
 } from '@/hooks/use-firewall';
 import { cn } from '@/lib/utils';
@@ -67,9 +64,7 @@ function actionBadgeTone(action: string): string {
 export function FirewallPage() {
   const statusQuery = useFirewallStatus();
   const enableMutation = useEnableFirewall();
-  const disableMutation = useDisableFirewall();
   const reloadMutation = useReloadFirewall();
-  const resetMutation = useResetFirewall();
   const defaultsMutation = useUpdateFirewallDefaults();
   const addRuleMutation = useAddFirewallRule();
   const deleteRuleMutation = useDeleteFirewallRule();
@@ -111,14 +106,11 @@ export function FirewallPage() {
 
   // Confirmation dialogs
   const [confirmEnableOpen, setConfirmEnableOpen] = React.useState(false);
-  const [confirmResetOpen, setConfirmResetOpen] = React.useState(false);
   const [deleteTarget, setDeleteTarget] = React.useState<number | null>(null);
 
   const anyMutating =
     enableMutation.isPending ||
-    disableMutation.isPending ||
     reloadMutation.isPending ||
-    resetMutation.isPending ||
     defaultsMutation.isPending ||
     addRuleMutation.isPending ||
     deleteRuleMutation.isPending;
@@ -202,27 +194,7 @@ export function FirewallPage() {
                 >
                   Reload
                 </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setConfirmResetOpen(true)}
-                  disabled={anyMutating}
-                  className="text-danger hover:text-danger"
-                >
-                  <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
-                  Reset
-                </Button>
-                {data?.active ? (
-                  <Button
-                    variant="destructive"
-                    size="sm"
-                    onClick={() => disableMutation.mutate()}
-                    disabled={anyMutating}
-                  >
-                    <ShieldOff className="mr-1.5 h-3.5 w-3.5" />
-                    Disable UFW
-                  </Button>
-                ) : (
+                {!data?.active ? (
                   <Button
                     size="sm"
                     onClick={() => setConfirmEnableOpen(true)}
@@ -231,7 +203,7 @@ export function FirewallPage() {
                     <ShieldCheck className="mr-1.5 h-3.5 w-3.5" />
                     Enable UFW
                   </Button>
-                )}
+                ) : null}
               </>
             ) : null}
           </div>
@@ -741,30 +713,6 @@ export function FirewallPage() {
               }}
             >
               Enable UFW
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      {/* Reset UFW confirmation */}
-      <AlertDialog open={confirmResetOpen} onOpenChange={setConfirmResetOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Reset all UFW rules?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This disables UFW and deletes all custom rules, restoring the default configuration.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                setConfirmResetOpen(false);
-                resetMutation.mutate();
-              }}
-              className="bg-danger text-white hover:bg-danger/90"
-            >
-              Reset UFW
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

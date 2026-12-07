@@ -343,14 +343,8 @@ def handle_request(req: dict[str, Any]) -> dict[str, Any]:
         if action == "enable":
             run_ufw(["--force", "enable"])
             return read_status()
-        if action == "disable":
-            run_ufw(["disable"])
-            return read_status()
         if action == "reload":
             run_ufw(["reload"])
-            return read_status()
-        if action == "reset":
-            run_ufw(["--force", "reset"])
             return read_status()
         if action == "set_defaults":
             payload = req.get("payload")

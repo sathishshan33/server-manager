@@ -34,16 +34,8 @@ export function useEnableFirewall() {
   return useFirewallMutation(() => api.firewall.enable(), 'UFW firewall enabled');
 }
 
-export function useDisableFirewall() {
-  return useFirewallMutation(() => api.firewall.disable(), 'UFW firewall disabled');
-}
-
 export function useReloadFirewall() {
   return useFirewallMutation(() => api.firewall.reload(), 'UFW rules reloaded');
-}
-
-export function useResetFirewall() {
-  return useFirewallMutation(() => api.firewall.reset(), 'UFW rules reset to defaults');
 }
 
 export function useUpdateFirewallDefaults() {

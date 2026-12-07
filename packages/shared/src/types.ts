@@ -638,9 +638,7 @@ export interface UfwDefaultsInput {
 export type UfwBridgeAction =
   | { action: 'status' }
   | { action: 'enable' }
-  | { action: 'disable' }
   | { action: 'reload' }
-  | { action: 'reset' }
   | { action: 'set_defaults'; payload: UfwDefaultsInput }
   | { action: 'add_rule'; payload: UfwRuleInput }
   | { action: 'delete_rule'; payload: { number: number } };

@@ -271,18 +271,8 @@ export const api = {
         method: 'POST',
         body: jsonBody({}),
       }),
-    disable: () =>
-      request<UfwStatusResponse>('/api/firewall/disable', {
-        method: 'POST',
-        body: jsonBody({}),
-      }),
     reload: () =>
       request<UfwStatusResponse>('/api/firewall/reload', {
-        method: 'POST',
-        body: jsonBody({}),
-      }),
-    reset: () =>
-      request<UfwStatusResponse>('/api/firewall/reset', {
         method: 'POST',
         body: jsonBody({}),
       }),
