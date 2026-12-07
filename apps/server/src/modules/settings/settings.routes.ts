@@ -18,9 +18,6 @@ const updateSchema = z
     metricsRetentionHours: z.number().int().min(1).max(24 * 90).optional(),
     autoRestartEnabled: z.boolean().optional(),
     defaultStopTimeoutMs: z.number().int().min(500).max(120_000).optional(),
-    firewallTwoFactorEmail: z
-      .union([z.literal(''), z.string().trim().email().max(320)])
-      .optional(),
   })
   .strict();
 

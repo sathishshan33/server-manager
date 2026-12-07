@@ -414,7 +414,6 @@ export interface ManagerSettings {
   metricsRetentionHours: number;
   autoRestartEnabled: boolean;
   defaultStopTimeoutMs: number;
-  firewallTwoFactorEmail: string;
 }
 
 export interface MaintenanceRunResult {

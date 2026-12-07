@@ -1,5 +1,4 @@
 import * as React from 'react';
-import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
   KeyRound,
@@ -276,14 +275,13 @@ export function FirewallPage() {
             {twoFactorQuery.isLoading ? (
               <div className="text-subtle">Checking Firewall 2FA status…</div>
             ) : !twoFactor?.configuredEmail ? (
-              <div className="space-y-3">
-                <p className="text-muted">
-                  No 2FA email is configured yet. Set your recipient email in{' '}
-                  <span className="text-ink">Settings → Security</span> to unlock the Firewall tab.
+              <div className="space-y-2 rounded-md border border-warning/30 bg-warning/[0.04] p-3 text-muted">
+                <div className="font-medium text-warning">2FA email not configured</div>
+                <p>
+                  Set <code className="text-ink">SERVER_MANAGER_FIREWALL_2FA_EMAIL</code> in{' '}
+                  <code className="text-ink">.env</code> and restart{' '}
+                  <code className="text-ink">server-manager</code> to enable Firewall access.
                 </p>
-                <Button asChild size="sm">
-                  <Link to="/settings?section=security">Configure 2FA Email</Link>
-                </Button>
               </div>
             ) : !twoFactor.smtpConfigured ? (
               <div className="space-y-2 rounded-md border border-warning/30 bg-warning/[0.04] p-3 text-muted">

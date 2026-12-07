@@ -119,6 +119,9 @@ const envSchema = z.object({
   SERVER_MANAGER_UPTIME_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(60_000).default(10_000),
   SERVER_MANAGER_WEB_DIST: z.string().optional(),
   SERVER_MANAGER_UFW_SOCKET: z.string().min(1).default('/run/server-manager-ufw/ufw.sock'),
+  SERVER_MANAGER_FIREWALL_2FA_EMAIL: z
+    .union([z.literal(''), z.string().trim().email().max(320)])
+    .default(''),
   SERVER_MANAGER_SMTP_HOST: z.string().trim().default(''),
   SERVER_MANAGER_SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
   SERVER_MANAGER_SMTP_SECURE: booleanString(false),
@@ -189,6 +192,7 @@ export const config = {
   runDir: path.join(expandHome(env.SERVER_MANAGER_DATA_DIR), 'run'),
   tmpDir: path.join(expandHome(env.SERVER_MANAGER_DATA_DIR), 'tmp'),
   ufwSocketPath: env.SERVER_MANAGER_UFW_SOCKET,
+  firewallTwoFactorEmail: env.SERVER_MANAGER_FIREWALL_2FA_EMAIL,
   smtp: {
     host: env.SERVER_MANAGER_SMTP_HOST,
     port: env.SERVER_MANAGER_SMTP_PORT,

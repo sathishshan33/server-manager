@@ -84,7 +84,7 @@ export class FirewallTwoFactorService {
     const email = configuredEmail.trim();
     if (!email) {
       throw new ValidationError(
-        'No 2FA email configured. Set your Firewall 2FA email in Settings → Security first.',
+        'Firewall 2FA email is not configured. Set SERVER_MANAGER_FIREWALL_2FA_EMAIL in .env and restart server-manager.',
       );
     }
 

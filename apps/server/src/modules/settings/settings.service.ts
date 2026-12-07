@@ -13,7 +13,6 @@ const settingsSchema = z.object({
   metricsRetentionHours: z.number().int().min(1).max(24 * 90),
   autoRestartEnabled: z.boolean(),
   defaultStopTimeoutMs: z.number().int().min(500).max(120_000),
-  firewallTwoFactorEmail: z.union([z.literal(''), z.string().trim().email().max(320)]),
 });
 
 export const defaultSettings: ManagerSettings = {
@@ -23,7 +22,6 @@ export const defaultSettings: ManagerSettings = {
   metricsRetentionHours: config.metricsRetentionHours,
   autoRestartEnabled: true,
   defaultStopTimeoutMs: config.defaultStopTimeoutMs,
-  firewallTwoFactorEmail: '',
 };
 
 export class SettingsService {

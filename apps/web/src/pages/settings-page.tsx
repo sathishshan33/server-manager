@@ -10,7 +10,6 @@ import {
   Layers,
   LockKeyhole,
   LogOut,
-  Mail,
   MemoryStick,
   RefreshCw,
   RotateCcw,
@@ -205,7 +204,7 @@ export function SettingsPage() {
           ) : activeSection === 'supervision' ? (
             <SupervisionSection form={form} set={set} />
           ) : activeSection === 'security' ? (
-            <SecuritySection daemon={daemon} form={form} set={set} />
+            <SecuritySection daemon={daemon} />
           ) : activeSection === 'system' ? (
             <SystemSection daemon={daemon} system={system} />
           ) : activeSection === 'database' ? (
@@ -316,48 +315,9 @@ function SupervisionSection({ form, set }: { form: ManagerSettings | null; set: 
   );
 }
 
-function SecuritySection({
-  daemon,
-  form,
-  set,
-}: {
-  daemon: DaemonInfo | undefined;
-  form: ManagerSettings | null;
-  set: SetSetting;
-}) {
+function SecuritySection({ daemon }: { daemon: DaemonInfo | undefined }) {
   return (
-    <div className="space-y-4">
-      <Card className="overflow-hidden">
-        <CardHeader className="border-b border-line/70 pb-3.5">
-          <CardTitle className="flex items-center gap-2">
-            <Mail className="h-4 w-4 text-accent" />
-            Firewall Email 2FA
-          </CardTitle>
-          <p className="text-[10.5px] leading-5 text-subtle">
-            6-digit verification codes are sent to this email when unlocking the Firewall tab.
-            Requires SMTP variables (<code className="text-muted">SERVER_MANAGER_SMTP_HOST</code>, etc.) in <code className="text-muted">.env</code>.
-          </p>
-        </CardHeader>
-        <CardContent className="space-y-2 p-4">
-          <Label htmlFor="firewall-2fa-email" className="text-xs">
-            2FA recipient email
-          </Label>
-          <Input
-            id="firewall-2fa-email"
-            type="email"
-            value={form?.firewallTwoFactorEmail ?? ''}
-            onChange={(e) => set('firewallTwoFactorEmail', e.target.value)}
-            placeholder="admin@example.com"
-            disabled={!form}
-            className="max-w-md"
-          />
-          <p className="text-[10.5px] text-subtle">
-            Stored in the database settings JSON. Click <span className="text-muted">Save changes</span> above after editing.
-          </p>
-        </CardContent>
-      </Card>
-
-      <Card className="overflow-hidden">
+    <Card className="overflow-hidden">
       <CardHeader className="border-b border-line/70 pb-3.5">
         <CardTitle>Security posture</CardTitle>
         <p className="text-[10.5px] leading-5 text-subtle">
@@ -399,7 +359,6 @@ function SecuritySection({
         />
       </CardContent>
     </Card>
-    </div>
   );
 }
 

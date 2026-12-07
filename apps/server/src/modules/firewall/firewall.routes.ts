@@ -7,6 +7,7 @@ import {
   UFW_PROTOCOLS,
   UFW_RULE_ACTIONS,
 } from '@server-manager/shared';
+import { config } from '../../config.js';
 import { UnauthorizedError } from '../../lib/errors.js';
 import { parseInput } from '../../lib/http.js';
 import { requireAuth } from '../auth/auth.service.js';
@@ -71,10 +72,9 @@ export async function registerFirewallRoutes(app: FastifyInstance): Promise<void
       config: { rateLimit: { max: 120, timeWindow: '1 minute' } },
     },
     async (request) => {
-      const settings = app.settingsService.get();
       return twoFactor.getStatus(
         request.user?.sessionId ?? '',
-        settings.firewallTwoFactorEmail,
+        config.firewallTwoFactorEmail,
         readFirewallToken(request),
       );
     },
@@ -87,10 +87,9 @@ export async function registerFirewallRoutes(app: FastifyInstance): Promise<void
       config: { rateLimit: { max: 5, timeWindow: '1 minute' } },
     },
     async (request) => {
-      const settings = app.settingsService.get();
       return twoFactor.sendCode(
         request.user?.sessionId ?? '',
-        settings.firewallTwoFactorEmail,
+        config.firewallTwoFactorEmail,
       );
     },
   );
