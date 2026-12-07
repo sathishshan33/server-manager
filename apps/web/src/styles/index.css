@@ -59,6 +59,7 @@
     color-scheme: dark;
     background: var(--color-canvas);
     overflow-x: clip;
+    scrollbar-gutter: stable;
   }
 
   body {
@@ -71,6 +72,12 @@
     font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
+  }
+
+  /* Prevent Radix scroll-lock from double-compensating for the reserved scrollbar gutter */
+  body[data-scroll-locked] {
+    margin-right: 0 !important;
+    padding-right: 0 !important;
   }
 
   ::selection {
