@@ -2,8 +2,9 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { ProjectUpdateInput } from '@server-manager/shared';
 import { parseInput, parseLogTypes } from '../../lib/http.js';
-import { NotFoundError, UnauthorizedError } from '../../lib/errors.js';
+import { AppError, NotFoundError, UnauthorizedError } from '../../lib/errors.js';
 import { toDeploymentDto } from '../../lib/format.js';
+import { isSecureTransport } from '../../lib/transport.js';
 import { exportProjectLogs, queryProjectLogs } from '../logs/log-files.js';
 import { listDirectories, listSubdirectories } from './directories.js';
 import { readProjectEnv, writeProjectEnv } from './project-env.js';
@@ -175,6 +176,7 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
     },
     async (request, reply) => {
       const { id } = request.params as { id: string };
+      assertSecureEnvTransport(request);
       await service.get(id);
       const input = parseInput(envUnlockSchema, request.body, 'Unlock request');
       const valid = await app.authService.verifyPassword(input.password);
@@ -200,6 +202,7 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
 
   app.get('/api/projects/:id/env', guard, async (request, reply) => {
     const { id } = request.params as { id: string };
+    assertSecureEnvTransport(request);
     const project = await service.getRow(id);
     requireEnvAccess(app, request, id);
     reply.header('Cache-Control', 'no-store');
@@ -208,6 +211,7 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
 
   app.put('/api/projects/:id/env', guard, async (request, reply) => {
     const { id } = request.params as { id: string };
+    assertSecureEnvTransport(request);
     const project = await service.getRow(id);
     requireEnvAccess(app, request, id);
     const input = parseInput(envWriteSchema, request.body, 'Environment file');
@@ -356,6 +360,22 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
 function envToken(request: FastifyRequest): string {
   const value = request.headers['x-project-env-token'];
   return typeof value === 'string' ? value : '';
+}
+
+/**
+ * The password and .env contents must never travel over plaintext HTTP on a
+ * network. Loopback is allowed; anything behind a proxy must correctly report
+ * HTTPS via trustProxy / X-Forwarded-Proto.
+ */
+function assertSecureEnvTransport(request: FastifyRequest): void {
+  const forwarded =
+    request.headers['x-forwarded-for'] !== undefined ||
+    request.headers['x-forwarded-proto'] !== undefined;
+  if (isSecureTransport(request.protocol, request.ip, forwarded)) return;
+  throw new AppError(
+    'HTTPS is required to unlock or edit .env. Use a TLS reverse proxy and set SERVER_MANAGER_TRUST_PROXY=true.',
+    { statusCode: 426, code: 'https_required' },
+  );
 }
 
 function requireEnvAccess(

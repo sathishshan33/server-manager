@@ -85,7 +85,8 @@ deployment pipeline.
 - Register a **Git repository** or an **existing local folder** with an ordered list of executions,
   environment variables, port, and restart policy.
 - Each project has a README tab and a password-protected `.env` editor that unlocks per project for
-  five minutes and locks again when you leave the tab.
+  five minutes and locks again when you leave the tab. The `.env` endpoints require HTTPS (loopback
+  HTTP is allowed); behind a TLS proxy set `SERVER_MANAGER_TRUST_PROXY=true`.
 - Each project defines its own execution pipeline: commands run top to bottom during deployment, and
   exactly one execution is the **runner** — the long-lived main process. All other executions run once
   and exit. Every execution can optionally run from a subdirectory of the project root.

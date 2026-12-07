@@ -304,6 +304,11 @@ The project root `.env` file is protected separately from the normal session. Re
 require a short-lived, project-scoped unlock token issued by re-entering the admin password. Tokens
 expire after five minutes, are bound to the current auth session, and can be revoked on demand.
 
+These endpoints require **HTTPS** so the password and file contents are encrypted in transit. Plain
+HTTP is accepted only from loopback. When running behind a TLS reverse proxy, set
+`SERVER_MANAGER_TRUST_PROXY=true` so Fastify honors `X-Forwarded-Proto`; otherwise requests are
+rejected with `426 https_required`.
+
 #### `POST /api/projects/:id/env/unlock`
 
 ```json

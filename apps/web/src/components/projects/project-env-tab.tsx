@@ -34,6 +34,10 @@ export function ProjectEnvTab({ project }: { project: ProjectDto }) {
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const tokenRef = React.useRef<string | null>(null);
+  const secureTransport = React.useMemo(() => {
+    if (typeof window === 'undefined') return true;
+    return window.isSecureContext || window.location.protocol === 'https:';
+  }, []);
 
   const lock = React.useCallback(async () => {
     const token = tokenRef.current;
@@ -152,47 +156,63 @@ export function ProjectEnvTab({ project }: { project: ProjectDto }) {
             </div>
           </CardHeader>
           <CardContent className="space-y-4 p-5">
-            <div className="rounded-md border border-warning/20 bg-warning/[0.045] px-3.5 py-3 text-[10.5px] leading-5 text-warning/90">
-              <div className="flex items-center gap-1.5 font-medium">
-                <ShieldAlert className="h-3.5 w-3.5" />
-                Re-authentication required
+            {!secureTransport ? (
+              <div className="rounded-md border border-danger/25 bg-danger/[0.06] px-3.5 py-3 text-[10.5px] leading-5 text-danger/90">
+                <div className="flex items-center gap-1.5 font-medium">
+                  <TriangleAlert className="h-3.5 w-3.5" />
+                  HTTPS required
+                </div>
+                <p className="mt-1 text-danger/75">
+                  This page is running over plain HTTP. Unlocking or editing .env would send your
+                  password and file contents unencrypted. Open Server-manager over HTTPS (or
+                  localhost) to continue.
+                </p>
               </div>
-              <p className="mt-1 text-warning/75">
-                Confirm your admin password to unlock this project&apos;s file for 5 minutes. The
-                unlock is scoped to this project, expires automatically, and is discarded when you
-                leave this tab.
-              </p>
-            </div>
+            ) : (
+              <>
+                <div className="rounded-md border border-warning/20 bg-warning/[0.045] px-3.5 py-3 text-[10.5px] leading-5 text-warning/90">
+                  <div className="flex items-center gap-1.5 font-medium">
+                    <ShieldAlert className="h-3.5 w-3.5" />
+                    Re-authentication required
+                  </div>
+                  <p className="mt-1 text-warning/75">
+                    Confirm your admin password to unlock this project&apos;s file for 5 minutes.
+                    The unlock is scoped to this project, expires automatically, and is discarded
+                    when you leave this tab.
+                  </p>
+                </div>
 
-            <form onSubmit={(event) => void handleUnlock(event)} className="space-y-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="env-unlock-password">Admin password</Label>
-                <div className="flex gap-2">
-                  <Input
-                    id="env-unlock-password"
-                    type="password"
-                    value={password}
-                    onChange={(event) => setPassword(event.target.value)}
-                    placeholder="Enter your password"
-                    autoComplete="current-password"
-                    autoFocus
-                  />
-                  <Button type="submit" disabled={!password || unlocking}>
-                    {unlocking ? (
-                      <span className="h-3 w-3 animate-spin rounded-full border border-current border-t-transparent" />
-                    ) : (
-                      <KeyRound className="h-3.5 w-3.5" />
-                    )}
-                    Unlock
-                  </Button>
-                </div>
-              </div>
-              {error ? (
-                <div className="rounded-md border border-danger/25 bg-danger/[0.06] px-3 py-2 text-[10.5px] text-danger/90">
-                  {error}
-                </div>
-              ) : null}
-            </form>
+                <form onSubmit={(event) => void handleUnlock(event)} className="space-y-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="env-unlock-password">Admin password</Label>
+                    <div className="flex gap-2">
+                      <Input
+                        id="env-unlock-password"
+                        type="password"
+                        value={password}
+                        onChange={(event) => setPassword(event.target.value)}
+                        placeholder="Enter your password"
+                        autoComplete="current-password"
+                        autoFocus
+                      />
+                      <Button type="submit" disabled={!password || unlocking}>
+                        {unlocking ? (
+                          <span className="h-3 w-3 animate-spin rounded-full border border-current border-t-transparent" />
+                        ) : (
+                          <KeyRound className="h-3.5 w-3.5" />
+                        )}
+                        Unlock
+                      </Button>
+                    </div>
+                  </div>
+                  {error ? (
+                    <div className="rounded-md border border-danger/25 bg-danger/[0.06] px-3 py-2 text-[10.5px] text-danger/90">
+                      {error}
+                    </div>
+                  ) : null}
+                </form>
+              </>
+            )}
           </CardContent>
         </Card>
       </div>
