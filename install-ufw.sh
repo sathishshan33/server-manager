@@ -4,9 +4,9 @@
 #
 #   sudo ./install-ufw.sh
 #
-# This builds @server-manager/ufw-bridge into a single standalone bundle,
-# installs it to /opt/server-manager-ufw/index.mjs (owned by root:root),
-# and registers /etc/systemd/system/server-manager-ufw.service.
+# Installs apps/ufw-bridge/ufw_bridge.py to /opt/server-manager-ufw/ufw_bridge.py
+# (owned by root:root) and registers /etc/systemd/system/server-manager-ufw.service
+# using system /usr/bin/python3 (no Node.js required for root).
 set -euo pipefail
 
 if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then
@@ -25,47 +25,28 @@ fi
 
 TARGET_GROUP="$(id -gn "$TARGET_USER")"
 
-# Never run a user-owned ~/.nvm binary as root. Require a system-installed Node.js.
-NODE_BIN=""
-for candidate in /usr/bin/node /usr/local/bin/node; do
-  if [[ -x "$candidate" ]]; then
-    NODE_BIN="$candidate"
-    break
-  fi
-done
+if [[ ! -x /usr/bin/python3 ]]; then
+  echo "error: /usr/bin/python3 not found (required by ufw and the bridge)." >&2
+  exit 1
+fi
 
-if [[ -z "$NODE_BIN" ]]; then
-  echo "error: system Node.js not found at /usr/bin/node or /usr/local/bin/node." >&2
-  echo "Install a system Node.js package (e.g. apt install nodejs) so root does not execute a user-owned ~/.nvm binary." >&2
+BRIDGE_SRC="$REPO_ROOT/apps/ufw-bridge/ufw_bridge.py"
+if [[ ! -f "$BRIDGE_SRC" ]]; then
+  echo "error: bridge script not found at $BRIDGE_SRC" >&2
   exit 1
 fi
 
 info() { printf '\n==> %s\n' "$*"; }
 
-info "Building @server-manager/ufw-bridge as $TARGET_USER"
-sudo -u "$TARGET_USER" env PATH="$(dirname "$NODE_BIN"):$PATH" npm run build -w @server-manager/ufw-bridge || {
-  # Fallback if the user relies on nvm for npm/tsup during build
-  sudo -u "$TARGET_USER" bash -lc 'export NVM_DIR="$HOME/.nvm"; [[ -s "$NVM_DIR/nvm.sh" ]] && . "$NVM_DIR/nvm.sh"; npm run build -w @server-manager/ufw-bridge'
-}
-
-BUNDLE_SRC="$REPO_ROOT/apps/ufw-bridge/dist/index.mjs"
-if [[ ! -f "$BUNDLE_SRC" ]]; then
-  echo "error: expected bundle at $BUNDLE_SRC was not produced" >&2
-  exit 1
-fi
-
-info "Installing bridge bundle to /opt/server-manager-ufw/index.mjs (root:root)"
+info "Installing bridge script to /opt/server-manager-ufw/ufw_bridge.py (root:root)"
 install -d -m 0755 -o root -g root /opt/server-manager-ufw
-install -m 0644 -o root -g root "$BUNDLE_SRC" /opt/server-manager-ufw/index.mjs
+install -m 0755 -o root -g root "$BRIDGE_SRC" /opt/server-manager-ufw/ufw_bridge.py
 
 info "Installing /etc/systemd/system/server-manager-ufw.service (group: $TARGET_GROUP)"
 UNIT_SRC="$REPO_ROOT/deploy/server-manager-ufw.service"
 UNIT_DST="/etc/systemd/system/server-manager-ufw.service"
 
-sed \
-  -e "s|__BRIDGE_GROUP__|${TARGET_GROUP}|g" \
-  -e "s|__NODE_BIN__|${NODE_BIN}|g" \
-  "$UNIT_SRC" > "$UNIT_DST"
+sed "s|__BRIDGE_GROUP__|${TARGET_GROUP}|g" "$UNIT_SRC" > "$UNIT_DST"
 chmod 0644 "$UNIT_DST"
 chown root:root "$UNIT_DST"
 

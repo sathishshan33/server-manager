@@ -7,12 +7,11 @@ Wants=ufw.service
 Type=simple
 User=root
 Group=__BRIDGE_GROUP__
-Environment=NODE_ENV=production
 Environment=SERVER_MANAGER_UFW_SOCKET=/run/server-manager-ufw/ufw.sock
 Environment=PATH=/usr/sbin:/sbin:/usr/bin:/bin
 RuntimeDirectory=server-manager-ufw
 RuntimeDirectoryMode=0750
-ExecStart=__NODE_BIN__ /opt/server-manager-ufw/index.mjs
+ExecStart=/usr/bin/python3 /opt/server-manager-ufw/ufw_bridge.py
 Restart=on-failure
 RestartSec=2
 TimeoutStopSec=15
