@@ -98,11 +98,7 @@ export function ProjectOverviewTab({
                   .map((dep) =>
                     dep.kind === 'project'
                       ? `project:${dep.label || dep.target}`
-                      : dep.kind === 'systemd'
-                        ? `systemd:${dep.target}`
-                        : dep.target
-                          ? `network:${dep.target}`
-                          : 'network:internet',
+                      : `systemd:${dep.target}`,
                   )
                   .join(', ')}
                 mono

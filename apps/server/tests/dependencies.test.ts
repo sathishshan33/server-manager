@@ -14,19 +14,16 @@ describe('dependencies', () => {
       [
         { kind: 'systemd', target: ' mariadb.service ' },
         { kind: 'systemd', target: 'mariadb.service' },
-        { kind: 'network', target: '' },
         { kind: 'project', target: 'proj-a', label: 'API' },
       ],
       'proj-self',
     );
 
-    expect(deps).toHaveLength(3);
+    expect(deps).toHaveLength(2);
     expect(deps[0]?.kind).toBe('systemd');
     expect(deps[0]?.target).toBe('mariadb.service');
-    expect(deps[1]?.kind).toBe('network');
-    expect(deps[1]?.target).toBe('');
-    expect(deps[2]?.kind).toBe('project');
-    expect(deps[2]?.label).toBe('API');
+    expect(deps[1]?.kind).toBe('project');
+    expect(deps[1]?.label).toBe('API');
   });
 
   it('rejects self-dependency and unsafe systemd unit names', () => {
@@ -93,14 +90,13 @@ describe('dependencies', () => {
     expect(sorted.indexOf('api')).toBeLessThan(sorted.indexOf('web'));
   });
 
-  it('waits for systemd and network dependencies until active', async () => {
+  it('waits for systemd dependencies until active', async () => {
     let checks = 0;
     let waited = false;
 
     const deps = parseDependencies(
       serializeDependencies([
         { id: '1', kind: 'systemd', target: 'mariadb.service' },
-        { id: '2', kind: 'network', target: '' },
       ]),
     );
 
@@ -115,7 +111,6 @@ describe('dependencies', () => {
         checks += 1;
         return checks >= 3;
       },
-      checkNetwork: async () => true,
     });
 
     expect(waited).toBe(true);

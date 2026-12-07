@@ -67,7 +67,7 @@ export interface ProjectExecutionInput {
   runner?: boolean;
 }
 
-export const PROJECT_DEPENDENCY_KINDS = ['project', 'systemd', 'network'] as const;
+export const PROJECT_DEPENDENCY_KINDS = ['project', 'systemd'] as const;
 export type ProjectDependencyKind = (typeof PROJECT_DEPENDENCY_KINDS)[number];
 
 /**
@@ -81,7 +81,6 @@ export interface ProjectDependency {
   /**
    * For 'project': target project ID (UUID).
    * For 'systemd': unit name (e.g. 'mariadb.service', 'network-online.target').
-   * For 'network': optional host, host:port, or URL (empty = general internet).
    */
   target: string;
   /** Optional display label (e.g. target project name). */

@@ -31,7 +31,7 @@ const executionsSchema = z.array(executionSchema).min(1).max(50);
 const dependencySchema = z
   .object({
     id: z.string().min(1).max(64).optional(),
-    kind: z.enum(['project', 'systemd', 'network']),
+    kind: z.enum(['project', 'systemd']),
     target: z.string().max(512),
     label: z.string().max(120).optional(),
   })

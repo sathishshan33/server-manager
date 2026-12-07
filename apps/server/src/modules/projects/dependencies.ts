@@ -1,6 +1,4 @@
 import { execFile } from 'node:child_process';
-import { lookup } from 'node:dns/promises';
-import net from 'node:net';
 import { promisify } from 'node:util';
 import {
   PROJECT_DEPENDENCY_KINDS,
@@ -71,7 +69,7 @@ export function normalizeDependencies(
       throw new ValidationError(`Unsupported dependency kind: ${String(input.kind)}`);
     }
 
-    let target = (input.target ?? '').trim();
+    const target = (input.target ?? '').trim();
     if (input.kind === 'project') {
       if (!target) {
         throw new ValidationError('Project dependency must select a target project');
@@ -88,12 +86,6 @@ export function normalizeDependencies(
           `Invalid systemd unit name "${target}". Use letters, numbers, @, _, ., :, or -.`,
         );
       }
-    } else if (input.kind === 'network') {
-      if (target.length > 512 || /\s/.test(target)) {
-        throw new ValidationError('Network dependency target cannot contain whitespace');
-      }
-      // Empty target means general internet connectivity.
-      target = target.trim();
     }
 
     const dedupeKey = `${input.kind}:${target}`;
@@ -236,10 +228,7 @@ export function formatDependencyLabel(dep: ProjectDependency): string {
   if (dep.kind === 'project') {
     return `project:${dep.label || dep.target}`;
   }
-  if (dep.kind === 'systemd') {
-    return `systemd:${dep.target}`;
-  }
-  return dep.target ? `network:${dep.target}` : 'network:internet';
+  return `systemd:${dep.target}`;
 }
 
 export async function isSystemdUnitActive(unit: string): Promise<boolean> {
@@ -256,61 +245,6 @@ export async function isSystemdUnitActive(unit: string): Promise<boolean> {
     } catch {
       return false;
     }
-  }
-}
-
-function tcpConnectOk(host: string, port: number, timeoutMs = 2500): Promise<boolean> {
-  return new Promise((resolve) => {
-    const socket = net.createConnection({ host, port });
-    const done = (ok: boolean) => {
-      socket.removeAllListeners();
-      socket.destroy();
-      resolve(ok);
-    };
-    socket.setTimeout(timeoutMs);
-    socket.once('connect', () => done(true));
-    socket.once('timeout', () => done(false));
-    socket.once('error', () => done(false));
-  });
-}
-
-export async function isNetworkTargetReachable(target: string): Promise<boolean> {
-  const trimmed = target.trim();
-  if (!trimmed) {
-    // General internet check: try connecting to public DNS resolvers over TCP/53.
-    const results = await Promise.all([
-      tcpConnectOk('1.1.1.1', 53, 2500),
-      tcpConnectOk('8.8.8.8', 53, 2500),
-    ]);
-    return results.some(Boolean);
-  }
-
-  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
-    try {
-      const response = await fetch(trimmed, {
-        method: 'HEAD',
-        signal: AbortSignal.timeout(3000),
-      });
-      return response.status > 0;
-    } catch {
-      return false;
-    }
-  }
-
-  const colonIdx = trimmed.lastIndexOf(':');
-  if (colonIdx > 0 && !trimmed.endsWith(']')) {
-    const host = trimmed.slice(0, colonIdx).replace(/^\[|\]$/g, '');
-    const portNum = Number(trimmed.slice(colonIdx + 1));
-    if (host && Number.isInteger(portNum) && portNum >= 1 && portNum <= 65535) {
-      return tcpConnectOk(host, portNum, 2500);
-    }
-  }
-
-  try {
-    await lookup(trimmed);
-    return true;
-  } catch {
-    return false;
   }
 }
 
@@ -354,7 +288,6 @@ export interface DependencyWaitOptions {
   getProjectState: (projectId: string) => { name: string; status: ProjectStatus } | null;
   onWaiting?: (pendingLabels: string[]) => Promise<void> | void;
   checkSystemd?: (unit: string) => Promise<boolean>;
-  checkNetwork?: (target: string) => Promise<boolean>;
 }
 
 /**
@@ -371,7 +304,6 @@ export async function waitForProjectDependencies(
   const timeoutMs = options.timeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS;
   const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
   const checkSystemd = options.checkSystemd ?? isSystemdUnitActive;
-  const checkNetwork = options.checkNetwork ?? isNetworkTargetReachable;
   const deadline = Date.now() + timeoutMs;
   let notifiedWaiting = false;
 
@@ -398,11 +330,6 @@ export async function waitForProjectDependencies(
         const active = await checkSystemd(dep.target);
         if (!active) {
           pending.push(`systemd:${dep.target}`);
-        }
-      } else if (dep.kind === 'network') {
-        const reachable = await checkNetwork(dep.target);
-        if (!reachable) {
-          pending.push(dep.target ? `network:${dep.target}` : 'network:internet');
         }
       }
     }

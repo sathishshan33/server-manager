@@ -612,7 +612,7 @@ export function ProjectForm({
 
       <SectionCard
         title="Dependencies"
-        description="Optional. Server-manager starts projects in dependency order and waits for selected systemd units or network connectivity before starting."
+        description="Optional. Server-manager starts projects in dependency order and waits for selected systemd units to be active before starting."
       >
         <datalist id={systemdDatalistId}>
           {systemdUnits.map((item) => (
@@ -653,7 +653,6 @@ export function ProjectForm({
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="systemd">Systemd service</SelectItem>
-                    <SelectItem value="network">Internet / Network</SelectItem>
                     <SelectItem value="project" disabled={otherProjects.length === 0}>
                       Project
                     </SelectItem>
@@ -682,19 +681,12 @@ export function ProjectForm({
                       ))}
                     </SelectContent>
                   </Select>
-                ) : dep.kind === 'systemd' ? (
+                ) : (
                   <Input
                     list={systemdDatalistId}
                     value={dep.target}
                     onChange={(event) => updateDependency(index, { target: event.target.value })}
                     placeholder="mariadb.service, redis.service, network-online.target..."
-                    className="font-mono text-[12px]"
-                  />
-                ) : (
-                  <Input
-                    value={dep.target}
-                    onChange={(event) => updateDependency(index, { target: event.target.value })}
-                    placeholder="Leave empty for internet check, or host:port / https://..."
                     className="font-mono text-[12px]"
                   />
                 )}
@@ -721,15 +713,6 @@ export function ProjectForm({
             >
               <Plus className="h-3.5 w-3.5" />
               Add systemd / daemon
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => addDependency('network')}
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Add internet / network
             </Button>
             {otherProjects.length > 0 ? (
               <Button
