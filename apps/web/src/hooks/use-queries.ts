@@ -17,6 +17,15 @@ export function useProjects() {
   });
 }
 
+export function useSystemdUnits(enabled = true) {
+  return useQuery({
+    queryKey: ['systemd-units'],
+    queryFn: api.projects.systemdUnits,
+    enabled,
+    staleTime: 30_000,
+  });
+}
+
 export function useProject(id: string | undefined) {
   return useQuery({
     queryKey: ['project', id],

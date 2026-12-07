@@ -19,6 +19,11 @@ import {
 import type { ProjectRow, ProcessSessionRow } from '../../db/schema.js';
 import { findProjectRow, listProjectRows, setDesiredState } from '../projects/projects.repository.js';
 import { parseExecutions, requireRunnerExecution, resolveExecutionCwd } from '../projects/executions.js';
+import {
+  parseDependencies,
+  sortProjectsByDependencies,
+  waitForProjectDependencies,
+} from '../projects/dependencies.js';
 import { LogManager } from '../logs/log-manager.js';
 import {
   countSessionsByProject,
@@ -244,8 +249,9 @@ export class ProcessManager {
       }
     }
 
-    // Start everything whose desired state is running but which was not adopted.
-    for (const project of projects) {
+    // Start everything whose desired state is running but which was not adopted,
+    // ordered so project dependencies start before their dependents.
+    for (const project of sortProjectsByDependencies(projects)) {
       if (
         project.desiredState !== 'running' ||
         adoptedProjects.has(project.id) ||
@@ -422,6 +428,50 @@ export class ProcessManager {
       throw new AppError(errorMessage(error), { statusCode: 500, code: 'env_decryption_failed' });
     }
     this.logs.configureProject(project.id, environment);
+
+    const dependencies = parseDependencies(project.dependencies);
+    if (dependencies.length > 0) {
+      const previousStatus = runtime.status;
+      try {
+        const waited = await waitForProjectDependencies(dependencies, {
+          getProjectState: (depProjectId) => {
+            const depRuntime = this.runtimes.get(depProjectId);
+            const depProject = this.projects.get(depProjectId);
+            if (!depRuntime && !depProject) {
+              return null;
+            }
+            return {
+              name: depProject?.name ?? depRuntime?.projectName ?? depProjectId,
+              status: depRuntime?.status ?? 'stopped',
+            };
+          },
+          onWaiting: async (pending) => {
+            runtime.status = 'starting';
+            this.emitRuntime(project.id);
+            await logsSystemSafely(
+              this.logs,
+              project.id,
+              null,
+              `Waiting for dependencies: ${pending.join(', ')}`,
+            );
+          },
+        });
+        if (waited) {
+          await logsSystemSafely(this.logs, project.id, null, 'All dependencies are active');
+        }
+      } catch (error) {
+        runtime.status = previousStatus === 'starting' ? 'stopped' : previousStatus;
+        this.emitRuntime(project.id);
+        const message = errorMessage(error);
+        await logsSystemSafely(
+          this.logs,
+          project.id,
+          null,
+          `Dependency check failed: ${message}`,
+        );
+        throw new ConflictError(message);
+      }
+    }
 
     const sessionId = newId();
     const sessionUuid = newId();
@@ -1034,7 +1084,7 @@ export class ProcessManager {
 async function logsSystemSafely(
   logs: LogManager,
   projectId: string,
-  sessionId: string,
+  sessionId: string | null,
   message: string,
 ): Promise<void> {
   await logs.recordSystem(projectId, sessionId, message).catch((error: unknown) => {

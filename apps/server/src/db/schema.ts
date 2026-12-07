@@ -25,6 +25,8 @@ export const projects = mysqlTable(
     sourceType: mysqlEnum('source_type', ['git', 'local']).notNull().default('git'),
     /** Ordered JSON array of ProjectExecution entries. Exactly one is the runner. */
     executions: longtext('executions').notNull(),
+    /** Optional JSON array of ProjectDependency entries. */
+    dependencies: longtext('dependencies').notNull(),
     /** AES-256-GCM encrypted JSON. Never stored or returned as plaintext. */
     environmentVariables: longtext('environment_variables').notNull(),
     port: int('port'),

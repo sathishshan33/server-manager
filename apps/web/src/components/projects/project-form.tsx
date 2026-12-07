@@ -11,6 +11,8 @@ import {
 import type {
   GitBranch as GitBranchType,
   ProjectCreateInput,
+  ProjectDependencyInput,
+  ProjectDependencyKind,
   ProjectDto,
   ProjectExecutionInput,
   ProjectSourceType,
@@ -25,6 +27,7 @@ import { SectionCard } from '@/components/projects/section-card';
 import { DirectoryPicker } from '@/components/projects/directory-picker';
 import { ExecutionDirectoryPicker } from '@/components/projects/execution-directory-picker';
 import { useCreateProject } from '@/hooks/use-project-actions';
+import { useProjects, useSystemdUnits } from '@/hooks/use-queries';
 import { cn } from '@/lib/utils';
 
 type EnvRow = { key: string; value: string };
@@ -37,6 +40,13 @@ interface ExecutionRow {
   runner: boolean;
 }
 
+interface DependencyRow {
+  id: string;
+  kind: ProjectDependencyKind;
+  target: string;
+  label?: string;
+}
+
 interface ProjectFormValue {
   name: string;
   sourceType: ProjectSourceType;
@@ -44,6 +54,7 @@ interface ProjectFormValue {
   branch: string;
   installDirectory: string;
   executions: ExecutionRow[];
+  dependencies: DependencyRow[];
   port: string;
   environmentVariables: Record<string, string>;
   restartPolicy: RestartPolicy;
@@ -73,6 +84,14 @@ function projectToValue(project?: ProjectDto): ProjectFormValue {
       ? project.executions.map((execution) => ({
           ...execution,
           workingDirectory: execution.workingDirectory ?? '',
+        }))
+      : [],
+    dependencies: project?.dependencies
+      ? project.dependencies.map((dep) => ({
+          id: dep.id,
+          kind: dep.kind,
+          target: dep.target,
+          label: dep.label,
         }))
       : [],
     port: project?.port ? String(project.port) : '',
@@ -107,6 +126,14 @@ export function ProjectForm({
     Object.entries(initial.environmentVariables).map(([key, value]) => ({ key, value })),
   );
   const [error, setError] = React.useState<string | null>(null);
+  const { data: allProjects = [] } = useProjects();
+  const { data: systemdUnitsData } = useSystemdUnits();
+  const otherProjects = React.useMemo(
+    () => allProjects.filter((entry) => entry.id !== project?.id),
+    [allProjects, project?.id],
+  );
+  const systemdUnits = systemdUnitsData?.units ?? [];
+  const systemdDatalistId = React.useId();
 
   const update = <K extends keyof ProjectFormValue>(key: K, value: ProjectFormValue[K]) => {
     setValues((current) => ({ ...current, [key]: value }));
@@ -167,6 +194,37 @@ export function ProjectForm({
     });
   };
 
+  const addDependency = (kind: ProjectDependencyKind = 'systemd') => {
+    setValues((current) => ({
+      ...current,
+      dependencies: [
+        ...current.dependencies,
+        {
+          id: newExecutionId(),
+          kind,
+          target: kind === 'project' ? (otherProjects[0]?.id ?? '') : '',
+          label: kind === 'project' ? otherProjects[0]?.name : undefined,
+        },
+      ],
+    }));
+  };
+
+  const updateDependency = (index: number, patch: Partial<DependencyRow>) => {
+    setValues((current) => ({
+      ...current,
+      dependencies: current.dependencies.map((dep, entryIndex) =>
+        entryIndex === index ? { ...dep, ...patch } : dep,
+      ),
+    }));
+  };
+
+  const removeDependency = (index: number) => {
+    setValues((current) => ({
+      ...current,
+      dependencies: current.dependencies.filter((_, entryIndex) => entryIndex !== index),
+    }));
+  };
+
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     setError(null);
@@ -189,6 +247,14 @@ export function ProjectForm({
     if (values.executions.filter((execution) => execution.runner).length !== 1) {
       return setError('Mark exactly one execution as the runner.');
     }
+    for (const dep of values.dependencies) {
+      if (dep.kind === 'project' && !dep.target.trim()) {
+        return setError('Select a target project for every project dependency.');
+      }
+      if (dep.kind === 'systemd' && !dep.target.trim()) {
+        return setError('Specify a systemd unit name for every systemd dependency.');
+      }
+    }
     const environmentVariables: Record<string, string> = {};
     for (const row of envRows) {
       const key = row.key.trim();
@@ -206,6 +272,12 @@ export function ProjectForm({
       workingDirectory: execution.workingDirectory.trim() || undefined,
       runner: execution.runner,
     }));
+    const dependencies: ProjectDependencyInput[] = values.dependencies.map((dep) => ({
+      id: dep.id,
+      kind: dep.kind,
+      target: dep.target.trim(),
+      label: dep.label?.trim() || undefined,
+    }));
     const payload: ProjectCreateInput = {
       name: values.name.trim(),
       ...(project ? {} : { sourceType: values.sourceType }),
@@ -215,6 +287,7 @@ export function ProjectForm({
         values.sourceType === 'git' ? values.branch.trim() || 'main' : 'local',
       installDirectory: values.installDirectory.trim() || undefined,
       executions,
+      dependencies,
       environmentVariables,
       port,
       restartPolicy: values.restartPolicy,
@@ -534,6 +607,142 @@ export function ProjectForm({
             <Plus className="h-3.5 w-3.5" />
             Add variable
           </Button>
+        </div>
+      </SectionCard>
+
+      <SectionCard
+        title="Dependencies"
+        description="Optional. Server-manager starts projects in dependency order and waits for selected systemd units or network connectivity before starting."
+      >
+        <datalist id={systemdDatalistId}>
+          {systemdUnits.map((item) => (
+            <option key={`${item.scope}:${item.unit}`} value={item.unit}>
+              {item.description ? `${item.scope} — ${item.description}` : item.scope}
+            </option>
+          ))}
+        </datalist>
+        <div className="space-y-2.5">
+          {values.dependencies.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-line-strong px-3.5 py-4 text-center text-[11.5px] text-subtle">
+              No startup dependencies configured. This service will start immediately.
+            </div>
+          ) : (
+            values.dependencies.map((dep, index) => (
+              <div
+                key={dep.id}
+                className="grid gap-2.5 rounded-lg border border-line bg-surface-1/60 p-3 sm:grid-cols-[150px_1fr_auto]"
+              >
+                <Select
+                  value={dep.kind}
+                  onValueChange={(nextKind) => {
+                    const kind = nextKind as ProjectDependencyKind;
+                    if (kind === 'project') {
+                      const first = otherProjects[0];
+                      updateDependency(index, {
+                        kind,
+                        target: first?.id ?? '',
+                        label: first?.name,
+                      });
+                    } else {
+                      updateDependency(index, { kind, target: '', label: undefined });
+                    }
+                  }}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="systemd">Systemd service</SelectItem>
+                    <SelectItem value="network">Internet / Network</SelectItem>
+                    <SelectItem value="project" disabled={otherProjects.length === 0}>
+                      Project
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+
+                {dep.kind === 'project' ? (
+                  <Select
+                    value={dep.target}
+                    onValueChange={(targetId) => {
+                      const matched = otherProjects.find((entry) => entry.id === targetId);
+                      updateDependency(index, {
+                        target: targetId,
+                        label: matched?.name,
+                      });
+                    }}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select a project..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {otherProjects.map((entry) => (
+                        <SelectItem key={entry.id} value={entry.id}>
+                          {entry.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : dep.kind === 'systemd' ? (
+                  <Input
+                    list={systemdDatalistId}
+                    value={dep.target}
+                    onChange={(event) => updateDependency(index, { target: event.target.value })}
+                    placeholder="mariadb.service, redis.service, network-online.target..."
+                    className="font-mono text-[12px]"
+                  />
+                ) : (
+                  <Input
+                    value={dep.target}
+                    onChange={(event) => updateDependency(index, { target: event.target.value })}
+                    placeholder="Leave empty for internet check, or host:port / https://..."
+                    className="font-mono text-[12px]"
+                  />
+                )}
+
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Remove dependency"
+                  onClick={() => removeDependency(index)}
+                  className="text-subtle hover:text-danger"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            ))
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => addDependency('systemd')}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add systemd / daemon
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => addDependency('network')}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add internet / network
+            </Button>
+            {otherProjects.length > 0 ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => addDependency('project')}
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Add project
+              </Button>
+            ) : null}
+          </div>
         </div>
       </SectionCard>
 

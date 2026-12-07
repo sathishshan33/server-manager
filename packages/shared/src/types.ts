@@ -67,6 +67,41 @@ export interface ProjectExecutionInput {
   runner?: boolean;
 }
 
+export const PROJECT_DEPENDENCY_KINDS = ['project', 'systemd', 'network'] as const;
+export type ProjectDependencyKind = (typeof PROJECT_DEPENDENCY_KINDS)[number];
+
+/**
+ * Optional startup dependency for a project. When defined, Server-manager
+ * starts projects in dependency order and waits for external services to
+ * become active before starting the runner.
+ */
+export interface ProjectDependency {
+  id: string;
+  kind: ProjectDependencyKind;
+  /**
+   * For 'project': target project ID (UUID).
+   * For 'systemd': unit name (e.g. 'mariadb.service', 'network-online.target').
+   * For 'network': optional host, host:port, or URL (empty = general internet).
+   */
+  target: string;
+  /** Optional display label (e.g. target project name). */
+  label?: string;
+}
+
+export interface ProjectDependencyInput {
+  id?: string;
+  kind: ProjectDependencyKind;
+  target: string;
+  label?: string;
+}
+
+export interface SystemdUnitSuggestion {
+  unit: string;
+  scope: 'system' | 'user';
+  activeState: string;
+  description: string;
+}
+
 export interface ProjectDto {
   id: string;
   name: string;
@@ -77,6 +112,8 @@ export interface ProjectDto {
   installDirectory: string;
   /** Ordered deploy pipeline. Exactly one entry has runner = true. */
   executions: ProjectExecution[];
+  /** Optional startup dependencies (other projects, systemd units, or network). */
+  dependencies: ProjectDependency[];
   /** Secret values are always returned masked by the API. */
   environmentVariables: Record<string, string>;
   port: number | null;
@@ -332,6 +369,8 @@ export interface ProjectCreateInput {
   installDirectory?: string;
   /** Ordered pipeline; exactly one entry must be the runner. */
   executions: ProjectExecutionInput[];
+  /** Optional startup dependencies. */
+  dependencies?: ProjectDependencyInput[];
   environmentVariables?: Record<string, string>;
   port?: number | null;
   restartPolicy?: RestartPolicy;

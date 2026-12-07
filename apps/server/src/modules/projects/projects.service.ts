@@ -36,6 +36,12 @@ import {
   parseExecutions,
   serializeExecutions,
 } from './executions.js';
+import {
+  detectDependencyCycle,
+  normalizeDependencies,
+  parseDependencies,
+  serializeDependencies,
+} from './dependencies.js';
 import { readProjectReadme } from './readme.js';
 import {
   deleteProjectRow,
@@ -127,6 +133,9 @@ export class ProjectsService {
     }
     const branch = isLocal ? 'local' : normalizeBranch(input.branch || 'main');
     const executions = normalizeExecutions(input.executions);
+    const dependencies = await this.validateProjectDependencies(
+      normalizeDependencies(input.dependencies),
+    );
     const environment = validateEnvironmentVariables(input.environmentVariables);
     const port = normalizePort(input.port);
     const restartPolicy = input.restartPolicy ?? 'on-failure';
@@ -145,6 +154,7 @@ export class ProjectsService {
       installDirectory: directory,
       sourceType,
       executions: serializeExecutions(executions),
+      dependencies: serializeDependencies(dependencies),
       environmentVariables: encryptJson(environment),
       port,
       desiredState: 'stopped',
@@ -202,6 +212,13 @@ export class ProjectsService {
     }
     const executions =
       input.executions !== undefined ? normalizeExecutions(input.executions) : undefined;
+    const dependencies =
+      input.dependencies !== undefined
+        ? await this.validateProjectDependencies(
+            normalizeDependencies(input.dependencies, id),
+            id,
+          )
+        : undefined;
     if (input.restartPolicy !== undefined && !RESTART_POLICIES.includes(input.restartPolicy)) {
       throw new ValidationError('Invalid restart policy');
     }
@@ -226,6 +243,7 @@ export class ProjectsService {
     }
     if (input.installDirectory !== undefined) patch.installDirectory = directory;
     if (executions) patch.executions = serializeExecutions(executions);
+    if (dependencies !== undefined) patch.dependencies = serializeDependencies(dependencies);
     if (input.environmentVariables !== undefined) {
       patch.environmentVariables = encryptJson(
         mergeMaskedEnvironment(this.safeEnvironment(existing), input.environmentVariables),
@@ -319,6 +337,7 @@ export class ProjectsService {
       branch: row.branch,
       installDirectory: row.installDirectory,
       executions: parseExecutions(row.executions),
+      dependencies: parseDependencies(row.dependencies),
       environmentVariables: this.maskedEnvironment(row),
       port: row.port,
       desiredState: row.desiredState,
@@ -334,6 +353,40 @@ export class ProjectsService {
       updatedAt: row.updatedAt.toISOString(),
       runtime,
     };
+  }
+
+  private async validateProjectDependencies(
+    dependencies: ReturnType<typeof normalizeDependencies>,
+    selfProjectId?: string,
+  ) {
+    const projectDeps = dependencies.filter((dep) => dep.kind === 'project');
+    if (projectDeps.length === 0) return dependencies;
+
+    const allRows = await listProjectRows();
+    const byId = new Map(allRows.map((row) => [row.id, row]));
+
+    for (const dep of projectDeps) {
+      const target = byId.get(dep.target);
+      if (!target) {
+        throw new ValidationError(`Referenced dependency project "${dep.label || dep.target}" does not exist`);
+      }
+      if (!dep.label) {
+        dep.label = target.name;
+      }
+    }
+
+    if (selfProjectId) {
+      const cycle = detectDependencyCycle(
+        selfProjectId,
+        projectDeps.map((dep) => dep.target),
+        allRows,
+      );
+      if (cycle) {
+        throw new ValidationError(`Dependency cycle detected: ${cycle.join(' -> ')}`);
+      }
+    }
+
+    return dependencies;
   }
 
   private safeEnvironment(row: ProjectRow): Record<string, string> {

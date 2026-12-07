@@ -6,6 +6,7 @@ import { AppError, NotFoundError, UnauthorizedError } from '../../lib/errors.js'
 import { toDeploymentDto } from '../../lib/format.js';
 import { isSecureTransport } from '../../lib/transport.js';
 import { exportProjectLogs, queryProjectLogs } from '../logs/log-files.js';
+import { listSystemdUnits } from './dependencies.js';
 import { listDirectories, listSubdirectories } from './directories.js';
 import { readProjectEnv, writeProjectEnv } from './project-env.js';
 import { getDeployment, listDeployments } from '../deployments/deployments.repository.js';
@@ -27,6 +28,17 @@ const executionSchema = z
 
 const executionsSchema = z.array(executionSchema).min(1).max(50);
 
+const dependencySchema = z
+  .object({
+    id: z.string().min(1).max(64).optional(),
+    kind: z.enum(['project', 'systemd', 'network']),
+    target: z.string().max(512),
+    label: z.string().max(120).optional(),
+  })
+  .strict();
+
+const dependenciesSchema = z.array(dependencySchema).max(50);
+
 const createSchema = z
   .object({
     name: z.string().min(2).max(80),
@@ -35,6 +47,7 @@ const createSchema = z
     branch: z.string().min(1).max(255).optional(),
     installDirectory: z.string().max(4096).optional(),
     executions: executionsSchema,
+    dependencies: dependenciesSchema.optional(),
     environmentVariables: envSchema.optional(),
     port: z.number().int().min(1).max(65535).nullable().optional(),
     restartPolicy: z.enum(['always', 'on-failure', 'never']).optional(),
@@ -53,6 +66,7 @@ const updateSchema = z
     branch: z.string().min(1).max(255).optional(),
     installDirectory: z.string().min(1).max(4096).optional(),
     executions: executionsSchema.optional(),
+    dependencies: dependenciesSchema.optional(),
     environmentVariables: envSchema.optional(),
     port: z.number().int().min(1).max(65535).nullable().optional(),
     restartPolicy: z.enum(['always', 'on-failure', 'never']).optional(),
@@ -132,6 +146,10 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
   app.put('/api/projects/order', guard, async (request) => {
     const input = parseInput(reorderSchema, request.body, 'Project order');
     return service.reorder(input.ids);
+  });
+
+  app.get('/api/projects/dependencies/systemd-units', guard, async () => {
+    return { units: await listSystemdUnits() };
   });
 
   app.post('/api/projects', guard, async (request, reply) => {

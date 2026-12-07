@@ -91,6 +91,23 @@ export function ProjectOverviewTab({
             )}
             <DetailRow icon={Network} label="Working directory" value={project.installDirectory} mono />
             <DetailRow label="Port" value={project.port ? String(project.port) : 'Not configured'} mono />
+            {project.dependencies.length > 0 ? (
+              <DetailRow
+                label="Dependencies"
+                value={project.dependencies
+                  .map((dep) =>
+                    dep.kind === 'project'
+                      ? `project:${dep.label || dep.target}`
+                      : dep.kind === 'systemd'
+                        ? `systemd:${dep.target}`
+                        : dep.target
+                          ? `network:${dep.target}`
+                          : 'network:internet',
+                  )
+                  .join(', ')}
+                mono
+              />
+            ) : null}
           </CardContent>
         </Card>
 

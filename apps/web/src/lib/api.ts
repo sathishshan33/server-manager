@@ -25,6 +25,7 @@ import type {
   UptimeStatusResponse,
   UptimeTimelineResponse,
   SystemDetails,
+  SystemdUnitSuggestion,
   DatabaseDumpDto,
 } from '@server-manager/shared';
 
@@ -96,6 +97,8 @@ export const api = {
   daemon: () => request<DaemonInfo>('/api/daemon'),
   projects: {
     list: () => request<ProjectDto[]>('/api/projects'),
+    systemdUnits: () =>
+      request<{ units: SystemdUnitSuggestion[] }>('/api/projects/dependencies/systemd-units'),
     reorder: (input: ProjectReorderInput) =>
       request<ProjectDto[]>('/api/projects/order', {
         method: 'PUT',
