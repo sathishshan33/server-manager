@@ -569,3 +569,84 @@ export interface ApiErrorBody {
     details?: unknown;
   };
 }
+
+export const UFW_POLICIES = ['allow', 'deny', 'reject'] as const;
+export type UfwPolicy = (typeof UFW_POLICIES)[number];
+
+export const UFW_RULE_ACTIONS = ['allow', 'deny', 'reject', 'limit'] as const;
+export type UfwRuleAction = (typeof UFW_RULE_ACTIONS)[number];
+
+export const UFW_DIRECTIONS = ['in', 'out'] as const;
+export type UfwDirection = (typeof UFW_DIRECTIONS)[number];
+
+export const UFW_PROTOCOLS = ['any', 'tcp', 'udp'] as const;
+export type UfwProtocol = (typeof UFW_PROTOCOLS)[number];
+
+export const UFW_LOGGING_LEVELS = ['off', 'low', 'medium', 'high', 'full'] as const;
+export type UfwLoggingLevel = (typeof UFW_LOGGING_LEVELS)[number];
+
+export interface UfwRule {
+  number: number;
+  to: string;
+  action: string;
+  direction: UfwDirection;
+  from: string;
+  ipv6: boolean;
+  interfaceIn: string | null;
+  interfaceOut: string | null;
+  comment: string | null;
+  raw: string;
+}
+
+export interface UfwStatusData {
+  installed: boolean;
+  active: boolean;
+  defaultIncoming: UfwPolicy | null;
+  defaultOutgoing: UfwPolicy | null;
+  defaultRouted: UfwPolicy | null;
+  logging: UfwLoggingLevel | null;
+  rules: UfwRule[];
+  appProfiles: string[];
+  rawStatus: string;
+}
+
+export interface UfwStatusResponse extends UfwStatusData {
+  bridgeConnected: boolean;
+  bridgeError: string | null;
+}
+
+export interface UfwRuleInput {
+  action: UfwRuleAction;
+  direction: UfwDirection;
+  protocol: UfwProtocol;
+  port?: string;
+  from?: string;
+  to?: string;
+  interfaceName?: string;
+  appProfile?: string;
+  comment?: string;
+  insertAt?: number;
+}
+
+export interface UfwDefaultsInput {
+  incoming?: UfwPolicy;
+  outgoing?: UfwPolicy;
+  routed?: UfwPolicy;
+  logging?: UfwLoggingLevel;
+}
+
+export type UfwBridgeAction =
+  | { action: 'status' }
+  | { action: 'enable' }
+  | { action: 'disable' }
+  | { action: 'reload' }
+  | { action: 'reset' }
+  | { action: 'set_defaults'; payload: UfwDefaultsInput }
+  | { action: 'add_rule'; payload: UfwRuleInput }
+  | { action: 'delete_rule'; payload: { number: number } };
+
+export type UfwBridgeRequest = { id: string } & UfwBridgeAction;
+
+export type UfwBridgeResponse =
+  | { id: string; ok: true; data: UfwStatusData }
+  | { id: string; ok: false; error: { code: string; message: string; statusCode?: number } };

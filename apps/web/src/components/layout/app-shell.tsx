@@ -12,6 +12,7 @@ import {
   PanelLeftOpen,
   ScrollText,
   Settings2,
+  Shield,
   X,
 } from 'lucide-react';
 import { Brand } from '@/components/brand';
@@ -34,6 +35,7 @@ const NAV_ITEMS = [
   { to: '/', label: 'Overview', icon: LayoutDashboard, end: true },
   { to: '/uptime', label: 'Uptime', icon: HeartPulse, end: false },
   { to: '/system', label: 'System Monitor', icon: Gauge, end: false },
+  { to: '/firewall', label: 'Firewall', icon: Shield, end: false },
   { to: '/projects', label: 'Projects', icon: Boxes, end: false },
   { to: '/logs', label: 'Logs', icon: ScrollText, end: false },
   { to: '/settings', label: 'Settings', icon: Settings2, end: false },
@@ -44,6 +46,7 @@ const TITLES: Array<{ match: RegExp; label: string }> = [
   { match: /^\/projects/, label: 'Projects' },
   { match: /^\/uptime/, label: 'Uptime' },
   { match: /^\/system/, label: 'System Monitor' },
+  { match: /^\/firewall/, label: 'Firewall' },
   { match: /^\/logs/, label: 'Logs' },
   { match: /^\/settings/, label: 'Settings' },
   { match: /^\/$/, label: 'Overview' },

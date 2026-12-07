@@ -1,0 +1,26 @@
+[Unit]
+Description=Server-manager UFW Bridge — privileged firewall socket helper
+After=network.target ufw.service
+Wants=ufw.service
+
+[Service]
+Type=simple
+User=root
+Group=__BRIDGE_GROUP__
+Environment=NODE_ENV=production
+Environment=SERVER_MANAGER_UFW_SOCKET=/run/server-manager-ufw/ufw.sock
+Environment=PATH=/usr/sbin:/sbin:/usr/bin:/bin
+RuntimeDirectory=server-manager-ufw
+RuntimeDirectoryMode=0750
+ExecStart=__NODE_BIN__ /opt/server-manager-ufw/index.mjs
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=15
+
+# Keep user home directories inaccessible to the root bridge.
+ProtectHome=true
+PrivateTmp=true
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

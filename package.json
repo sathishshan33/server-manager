@@ -14,14 +14,14 @@
     "dev": "concurrently -k -n api,web -c cyan,magenta \"npm:dev:server\" \"npm:dev:web\"",
     "dev:server": "npm run dev -w @server-manager/server",
     "dev:web": "npm run dev -w @server-manager/web",
-    "build": "npm run build -w @server-manager/web && npm run build -w @server-manager/server",
+    "build": "npm run build -w @server-manager/web && npm run build -w @server-manager/server && npm run build -w @server-manager/ufw-bridge",
     "start": "node apps/server/dist/index.js",
     "db:generate": "npm run db:generate -w @server-manager/server",
     "db:migrate": "npm run db:migrate -w @server-manager/server",
     "db:studio": "npm run db:studio -w @server-manager/server",
     "hash-password": "npm run hash-password -w @server-manager/server",
-    "typecheck": "npm run typecheck -w @server-manager/server && npm run typecheck -w @server-manager/web",
-    "test": "npm run test -w @server-manager/server",
+    "typecheck": "npm run typecheck -w @server-manager/server && npm run typecheck -w @server-manager/web && npm run typecheck -w @server-manager/ufw-bridge",
+    "test": "npm run test -w @server-manager/server && npm run test -w @server-manager/ufw-bridge",
     "check": "npm run typecheck && npm run test && npm run build"
   },
   "devDependencies": {

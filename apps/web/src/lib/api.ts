@@ -27,6 +27,9 @@ import type {
   SystemDetails,
   SystemdUnitSuggestion,
   DatabaseDumpDto,
+  UfwDefaultsInput,
+  UfwRuleInput,
+  UfwStatusResponse,
 } from '@server-manager/shared';
 
 export class ApiError extends Error {
@@ -259,6 +262,43 @@ export const api = {
       request<{ check: UptimeCheckDto }>('/api/uptime/check', {
         method: 'POST',
         body: jsonBody({}),
+      }),
+  },
+  firewall: {
+    status: () => request<UfwStatusResponse>('/api/firewall/status'),
+    enable: () =>
+      request<UfwStatusResponse>('/api/firewall/enable', {
+        method: 'POST',
+        body: jsonBody({}),
+      }),
+    disable: () =>
+      request<UfwStatusResponse>('/api/firewall/disable', {
+        method: 'POST',
+        body: jsonBody({}),
+      }),
+    reload: () =>
+      request<UfwStatusResponse>('/api/firewall/reload', {
+        method: 'POST',
+        body: jsonBody({}),
+      }),
+    reset: () =>
+      request<UfwStatusResponse>('/api/firewall/reset', {
+        method: 'POST',
+        body: jsonBody({}),
+      }),
+    updateDefaults: (payload: UfwDefaultsInput) =>
+      request<UfwStatusResponse>('/api/firewall/defaults', {
+        method: 'PATCH',
+        body: jsonBody(payload),
+      }),
+    addRule: (payload: UfwRuleInput) =>
+      request<UfwStatusResponse>('/api/firewall/rules', {
+        method: 'POST',
+        body: jsonBody(payload),
+      }),
+    deleteRule: (number: number) =>
+      request<UfwStatusResponse>(`/api/firewall/rules/${number}`, {
+        method: 'DELETE',
       }),
   },
 };

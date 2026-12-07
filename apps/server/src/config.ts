@@ -118,6 +118,7 @@ const envSchema = z.object({
   SERVER_MANAGER_UPTIME_ENDPOINT: z.string().max(2048).default(''),
   SERVER_MANAGER_UPTIME_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(60_000).default(10_000),
   SERVER_MANAGER_WEB_DIST: z.string().optional(),
+  SERVER_MANAGER_UFW_SOCKET: z.string().min(1).default('/run/server-manager-ufw/ufw.sock'),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -181,6 +182,7 @@ export const config = {
   logDir: path.join(expandHome(env.SERVER_MANAGER_DATA_DIR), 'logs'),
   runDir: path.join(expandHome(env.SERVER_MANAGER_DATA_DIR), 'run'),
   tmpDir: path.join(expandHome(env.SERVER_MANAGER_DATA_DIR), 'tmp'),
+  ufwSocketPath: env.SERVER_MANAGER_UFW_SOCKET,
   version: '0.1.0',
   startedAt: new Date(),
 } as const;
