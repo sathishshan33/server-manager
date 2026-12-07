@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Folder, Loader2 } from 'lucide-react';
+import { Folder, FolderPlus, Loader2 } from 'lucide-react';
 import type { DirectorySuggestion } from '@server-manager/shared';
 import { Input } from '@/components/ui/input';
 import { api } from '@/lib/api';
@@ -47,9 +47,11 @@ export function DirectoryPicker({
   });
 
   const directories = open ? (suggestions.data?.directories ?? []) : [];
+  const typedPath = value.trim().replace(/[\\/]+$/, '');
+  const showCustomPath = scope === 'git' && typedPath.length > 0 && directories.length === 0;
 
-  const select = (directory: DirectorySuggestion) => {
-    const next = directory.path.endsWith('/') ? directory.path : `${directory.path}/`;
+  const choosePath = (pathValue: string) => {
+    const next = pathValue.endsWith('/') ? pathValue : `${pathValue}/`;
     onChange(next);
     setQuery(next);
     setOpen(true);
@@ -58,6 +60,10 @@ export function DirectoryPicker({
       inputRef.current?.focus();
       inputRef.current?.setSelectionRange(next.length, next.length);
     }, 0);
+  };
+
+  const select = (directory: DirectorySuggestion) => {
+    choosePath(directory.path);
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
@@ -121,7 +127,23 @@ export function DirectoryPicker({
               Could not read folders.
             </div>
           ) : directories.length === 0 ? (
-            <div className="px-3 py-2.5 text-[10.5px] text-subtle">No matching folders.</div>
+            showCustomPath ? (
+              <button
+                type="button"
+                onMouseDown={(event) => {
+                  event.preventDefault();
+                  choosePath(typedPath);
+                }}
+                className="flex w-full items-center gap-2 px-2.5 py-2 text-left transition-colors hover:bg-white/[0.04]"
+              >
+                <FolderPlus className="h-3.5 w-3.5 shrink-0 text-accent/80" />
+                <span className="min-w-0 flex-1 truncate text-[11.5px] text-muted">
+                  Use {typedPath}
+                </span>
+              </button>
+            ) : (
+              <div className="px-3 py-2.5 text-[10.5px] text-subtle">No matching folders.</div>
+            )
           ) : (
             <div className="max-h-56 overflow-y-auto py-1">
               {directories.map((directory, index) => (

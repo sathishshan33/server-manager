@@ -39,11 +39,9 @@ export async function listDirectories(
 
   if (scope === 'git') {
     const root = path.resolve(config.projectsRoot);
-    if (target === root) {
-      directory = root;
+    if (target === root || target === homeInput) {
+      directory = target;
       prefix = '';
-    } else if (directory !== root && !isPathInside(directory, root)) {
-      return [];
     }
   } else if (target === homeInput) {
     directory = homeInput;
@@ -54,7 +52,21 @@ export async function listDirectories(
   if (!realDirectory) return [];
 
   if (scope === 'git') {
-    if (realDirectory !== realBase && !isPathInside(realDirectory, realBase)) return [];
+    const insideRoot = realDirectory === realBase || isPathInside(realDirectory, realBase);
+    if (!insideRoot) {
+      // Let users navigate from their home down to the projects root instead of
+      // showing nothing until they type the exact root path.
+      const rootInsideDirectory = isPathInside(realBase, realDirectory);
+      const directoryInsideHome =
+        realDirectory === realHome || isPathInside(realDirectory, realHome);
+      if (!rootInsideDirectory || !directoryInsideHome) return [];
+
+      const segment = path.relative(realDirectory, realBase).split(path.sep)[0];
+      if (!segment || !segment.toLowerCase().startsWith(prefix.toLowerCase())) return [];
+      const suggestionPath = path.join(realDirectory, segment);
+      const info = await stat(suggestionPath).catch(() => null);
+      return info?.isDirectory() ? [{ name: segment, path: suggestionPath }] : [];
+    }
   } else if (realDirectory !== realHome && !isPathInside(realDirectory, realHome)) {
     // Never expose the filesystem root or another user's home directory.
     return [];
