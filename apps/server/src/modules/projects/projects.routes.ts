@@ -5,7 +5,7 @@ import { parseInput, parseLogTypes } from '../../lib/http.js';
 import { NotFoundError, UnauthorizedError } from '../../lib/errors.js';
 import { toDeploymentDto } from '../../lib/format.js';
 import { exportProjectLogs, queryProjectLogs } from '../logs/log-files.js';
-import { listDirectories } from './directories.js';
+import { listDirectories, listSubdirectories } from './directories.js';
 import { readProjectEnv, writeProjectEnv } from './project-env.js';
 import { getDeployment, listDeployments } from '../deployments/deployments.repository.js';
 import { listSessions } from '../processes/sessions.repository.js';
@@ -98,6 +98,12 @@ const directoryQuerySchema = z.object({
   scope: z.enum(['git', 'local']).default('git'),
 });
 
+const subdirectoryQuerySchema = z.object({
+  base: z.string().min(1).max(4096),
+  input: z.string().max(4096).default(''),
+  scope: z.enum(['git', 'local']).default('git'),
+});
+
 const envUnlockSchema = z
   .object({
     password: z.string().min(1).max(512),
@@ -139,6 +145,16 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
   }, async (request) => {
     const query = parseInput(directoryQuerySchema, request.query, 'Directory query');
     return { directories: await listDirectories(query.input, query.scope) };
+  });
+
+  app.get('/api/projects/subdirectories', {
+    preHandler: requireAuth,
+    config: { rateLimit: { max: 300, timeWindow: '1 minute' } },
+  }, async (request) => {
+    const query = parseInput(subdirectoryQuerySchema, request.query, 'Subdirectory query');
+    return {
+      directories: await listSubdirectories(query.base, query.input, query.scope),
+    };
   });
 
   app.get('/api/projects/:id', guard, async (request) => {

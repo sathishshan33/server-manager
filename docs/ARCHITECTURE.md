@@ -118,8 +118,9 @@ A project has a source type:
 
 ## Executions
 
-Each project stores an ordered JSON array of executions. An execution has a label, a command, and a
-`runner` flag. Exactly one execution per project is the runner.
+Each project stores an ordered JSON array of executions. An execution has a label, a command, an
+optional `workingDirectory` relative to the project root, and a `runner` flag. Exactly one execution
+per project is the runner.
 
 - During **deploy**, every non-runner execution runs once, in array order. If one fails, the
   deployment fails before the old process is stopped.

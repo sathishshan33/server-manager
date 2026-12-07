@@ -52,6 +52,8 @@ export interface ProjectExecution {
   id: string;
   label: string;
   command: string;
+  /** Optional subdirectory of the project root where the command runs. */
+  workingDirectory: string;
   runner: boolean;
 }
 
@@ -60,6 +62,8 @@ export interface ProjectExecutionInput {
   id?: string;
   label?: string;
   command: string;
+  /** Optional path relative to the project root. */
+  workingDirectory?: string;
   runner?: boolean;
 }
 

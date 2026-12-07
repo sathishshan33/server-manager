@@ -18,7 +18,7 @@ import {
 } from '../../lib/process-identity.js';
 import type { ProjectRow, ProcessSessionRow } from '../../db/schema.js';
 import { findProjectRow, listProjectRows, setDesiredState } from '../projects/projects.repository.js';
-import { parseExecutions, requireRunnerExecution } from '../projects/executions.js';
+import { parseExecutions, requireRunnerExecution, resolveExecutionCwd } from '../projects/executions.js';
 import { LogManager } from '../logs/log-manager.js';
 import {
   countSessionsByProject,
@@ -413,6 +413,7 @@ export class ProcessManager {
     });
 
     const runner = requireRunnerExecution(parseExecutions(project.executions), project.name);
+    const cwd = await resolveExecutionCwd(project.installDirectory, runner.workingDirectory);
     const parsed = parseCommand(runner.command, `Runner execution "${runner.label}"`);
     let environment: Record<string, string>;
     try {
@@ -442,7 +443,7 @@ export class ProcessManager {
     let child: ChildProcess;
     try {
       child = spawn(parsed.file, parsed.args, {
-        cwd: project.installDirectory,
+        cwd,
         env: safeChildEnv({
           ...environment,
           SERVER_MANAGER_PROJECT_ID: project.id,

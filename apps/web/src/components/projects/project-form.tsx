@@ -23,6 +23,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { SectionCard } from '@/components/projects/section-card';
 import { DirectoryPicker } from '@/components/projects/directory-picker';
+import { ExecutionDirectoryPicker } from '@/components/projects/execution-directory-picker';
 import { useCreateProject } from '@/hooks/use-project-actions';
 import { cn } from '@/lib/utils';
 
@@ -32,6 +33,7 @@ interface ExecutionRow {
   id: string;
   label: string;
   command: string;
+  workingDirectory: string;
   runner: boolean;
 }
 
@@ -68,7 +70,10 @@ function projectToValue(project?: ProjectDto): ProjectFormValue {
     branch: project?.branch ?? 'main',
     installDirectory: project?.installDirectory ?? '',
     executions: project
-      ? project.executions.map((execution) => ({ ...execution }))
+      ? project.executions.map((execution) => ({
+          ...execution,
+          workingDirectory: execution.workingDirectory ?? '',
+        }))
       : [],
     port: project?.port ? String(project.port) : '',
     environmentVariables: project?.environmentVariables ?? {},
@@ -132,6 +137,7 @@ export function ProjectForm({
         id: newExecutionId(),
         label: '',
         command: '',
+        workingDirectory: '',
         runner: current.executions.length === 0,
       };
       return { ...current, executions: [...current.executions, execution] };
@@ -197,6 +203,7 @@ export function ProjectForm({
       id: execution.id,
       label: execution.label.trim() || undefined,
       command: execution.command.trim(),
+      workingDirectory: execution.workingDirectory.trim() || undefined,
       runner: execution.runner,
     }));
     const payload: ProjectCreateInput = {
@@ -441,6 +448,19 @@ export function ProjectForm({
                       <Trash2 className="h-3.5 w-3.5" />
                     </Button>
                   </div>
+                </div>
+                <div className="mt-2 space-y-1 sm:pl-[74px]">
+                  <div className="text-[8.5px] uppercase tracking-[0.08em] text-subtle">
+                    Working directory
+                  </div>
+                  <ExecutionDirectoryPicker
+                    basePath={values.installDirectory}
+                    value={execution.workingDirectory}
+                    onChange={(value) =>
+                      updateExecution(index, { workingDirectory: value })
+                    }
+                    scope={values.sourceType === 'local' ? 'local' : 'git'}
+                  />
                 </div>
               </div>
             ))

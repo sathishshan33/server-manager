@@ -1,10 +1,22 @@
-import { describe, expect, it } from 'vitest';
+import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   normalizeExecutions,
   parseExecutions,
   requireRunnerExecution,
+  resolveExecutionCwd,
   serializeExecutions,
 } from '../src/modules/projects/executions.js';
+
+const tempDirectories: string[] = [];
+
+afterEach(async () => {
+  await Promise.all(
+    tempDirectories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })),
+  );
+});
 
 describe('project executions', () => {
   it('fills ids and labels while preserving order', () => {
@@ -24,6 +36,7 @@ describe('project executions', () => {
       id: 'runner-id',
       label: 'Start',
       command: 'npm start',
+      workingDirectory: '',
       runner: true,
     });
   });
@@ -58,6 +71,32 @@ describe('project executions', () => {
     expect(parseExecutions(serializeExecutions(executions))).toEqual(executions);
   });
 
+  it('normalizes working directories and rejects escapes', () => {
+    const [execution] = normalizeExecutions([
+      { command: 'npm ci', workingDirectory: 'packages/api/', runner: true },
+    ]);
+    expect(execution?.workingDirectory).toBe('packages/api');
+
+    expect(() =>
+      normalizeExecutions([{ command: 'npm ci', workingDirectory: '../outside', runner: true }]),
+    ).toThrow(/leave/i);
+    expect(() =>
+      normalizeExecutions([{ command: 'npm ci', workingDirectory: '/tmp', runner: true }]),
+    ).toThrow(/relative/i);
+  });
+
+  it('resolves execution directories inside the project only', async () => {
+    const project = await mkdtemp(path.join(tmpdir(), 'server-manager-exec-'));
+    tempDirectories.push(project);
+    await mkdir(path.join(project, 'packages', 'api'), { recursive: true });
+
+    const resolved = await resolveExecutionCwd(project, 'packages/api');
+    expect(resolved).toBe(await realpath(path.join(project, 'packages', 'api')));
+
+    await expect(resolveExecutionCwd(project, '../outside')).rejects.toThrow(/leave/i);
+    await expect(resolveExecutionCwd(project, 'missing')).rejects.toThrow(/does not exist/i);
+  });
+
   it('returns the configured runner and fails when it is missing', () => {
     const executions = normalizeExecutions([
       { command: 'node setup.js' },
@@ -66,7 +105,15 @@ describe('project executions', () => {
     expect(requireRunnerExecution(executions).command).toBe('node server.js');
 
     expect(() =>
-      requireRunnerExecution([{ id: 'one', label: 'One', command: 'node setup.js', runner: false }]),
+      requireRunnerExecution([
+        {
+          id: 'one',
+          label: 'One',
+          command: 'node setup.js',
+          workingDirectory: '',
+          runner: false,
+        },
+      ]),
     ).toThrow(/no runner/i);
   });
 

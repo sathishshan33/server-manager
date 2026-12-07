@@ -1,9 +1,63 @@
+import { realpath, stat } from 'node:fs/promises';
+import path from 'node:path';
 import type { ProjectExecution, ProjectExecutionInput } from '@server-manager/shared';
 import { assertValidCommand } from '../../lib/command.js';
 import { newId } from '../../lib/crypto.js';
 import { AppError, ValidationError } from '../../lib/errors.js';
+import { isPathInside } from '../../lib/paths.js';
 
 export const MAX_EXECUTIONS = 50;
+
+export function normalizeWorkingDirectory(value?: string): string {
+  const raw = (value ?? '').trim().replace(/\\/g, '/');
+  if (!raw || raw === '.') return '';
+  if (raw.startsWith('/') || /^[A-Za-z]:/.test(raw)) {
+    throw new ValidationError(
+      'Execution working directory must be relative to the project directory',
+    );
+  }
+  const segments = raw.split('/').filter((segment) => segment && segment !== '.');
+  if (segments.some((segment) => segment === '..')) {
+    throw new ValidationError('Execution working directory cannot leave the project directory');
+  }
+  if (segments.some((segment) => segment.includes('\0'))) {
+    throw new ValidationError('Execution working directory is invalid');
+  }
+  return segments.join('/');
+}
+
+/** Resolve a relative execution directory and keep it inside the project root. */
+export async function resolveExecutionCwd(
+  projectDirectory: string,
+  workingDirectory: string,
+): Promise<string> {
+  const base = path.resolve(projectDirectory);
+  const target = path.resolve(base, workingDirectory || '.');
+  if (target !== base && !isPathInside(target, base)) {
+    throw new ValidationError('Execution working directory cannot leave the project directory');
+  }
+
+  const realBase = await realpath(base).catch(() => null);
+  if (!realBase) {
+    throw new ValidationError('The project directory does not exist yet. Deploy it first.');
+  }
+  const realTarget = await realpath(target).catch(() => null);
+  if (!realTarget) {
+    throw new ValidationError(
+      `Execution working directory does not exist: ${workingDirectory || '.'}`,
+    );
+  }
+  const info = await stat(realTarget).catch(() => null);
+  if (!info?.isDirectory()) {
+    throw new ValidationError(
+      `Execution working directory is not a directory: ${workingDirectory || '.'}`,
+    );
+  }
+  if (realTarget !== realBase && !isPathInside(realTarget, realBase)) {
+    throw new ValidationError('Execution working directory resolves outside the project directory');
+  }
+  return realTarget;
+}
 
 /**
  * Validate a user-supplied pipeline and fill in stable ids/labels.
@@ -28,12 +82,13 @@ export function normalizeExecutions(input: ProjectExecutionInput[]): ProjectExec
       throw new ValidationError(`Execution "${label}" needs a command`);
     }
     assertValidCommand(command, `Execution "${label}"`);
+    const workingDirectory = normalizeWorkingDirectory(entry.workingDirectory);
 
     let id = (entry.id ?? '').trim() || newId();
     if (seenIds.has(id)) id = newId();
     seenIds.add(id);
 
-    return { id, label, command, runner: Boolean(entry.runner) };
+    return { id, label, command, workingDirectory, runner: Boolean(entry.runner) };
   });
 
   const runners = executions.filter((execution) => execution.runner);
@@ -92,7 +147,9 @@ export function parseExecutions(raw: string): ProjectExecution[] {
       typeof record.label === 'string' && record.label.trim()
         ? record.label.trim()
         : `Execution ${index + 1}`;
-    return { id, label, command, runner: record.runner === true };
+    const workingDirectory =
+      typeof record.workingDirectory === 'string' ? record.workingDirectory : '';
+    return { id, label, command, workingDirectory, runner: record.runner === true };
   });
 }
 

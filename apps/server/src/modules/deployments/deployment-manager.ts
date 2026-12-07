@@ -17,6 +17,7 @@ import { findProjectRow, saveDeploymentMetadata, setDesiredState } from '../proj
 import {
   parseExecutions,
   requireRunnerExecution,
+  resolveExecutionCwd,
 } from '../projects/executions.js';
 import {
   finishDeployment,
@@ -162,9 +163,17 @@ export class DeploymentManager {
 
         for (const [index, execution] of oneShotExecutions.entries()) {
           await nextStep(
-            `execution ${index + 1}/${oneShotExecutions.length} "${execution.label}": ${execution.command}`,
+            `execution ${index + 1}/${oneShotExecutions.length} "${execution.label}": ${execution.command}${
+              execution.workingDirectory ? ` (in ${execution.workingDirectory})` : ''
+            }`,
           );
-          await this.runProjectCommand(project, execution.command, environment, logStreamer);
+          await this.runProjectCommand(
+            project,
+            execution.command,
+            environment,
+            logStreamer,
+            execution.workingDirectory,
+          );
         }
 
         await nextStep('stopping the current process if necessary…');
@@ -240,8 +249,10 @@ export class DeploymentManager {
     rawCommand: string,
     environment: Record<string, string>,
     log: ReturnType<typeof lineBuffer>,
+    workingDirectory = '',
   ): Promise<void> {
     const parsed = parseCommand(rawCommand, 'Project command');
+    const cwd = await resolveExecutionCwd(project.installDirectory, workingDirectory);
     const env = safeChildEnv({
       ...environment,
       SERVER_MANAGER_PROJECT_ID: project.id,
@@ -250,7 +261,7 @@ export class DeploymentManager {
     });
     try {
       await runProcess(parsed.file, parsed.args, {
-        cwd: project.installDirectory,
+        cwd,
         env,
         timeoutMs: config.commandTimeoutMs,
         maxOutputBytes: 2 * 1024 * 1024,

@@ -88,3 +88,59 @@ export async function listDirectories(
       path: path.join(realDirectory, entry.name),
     }));
 }
+
+/**
+ * List subdirectories of a project directory. Paths in the result are relative
+ * to the project root and can never escape it.
+ */
+export async function listSubdirectories(
+  basePath: string,
+  input: string,
+  scope: 'git' | 'local',
+): Promise<DirectorySuggestion[]> {
+  const realBase = await realpath(path.resolve(basePath)).catch(() => null);
+  if (!realBase) return [];
+
+  if (scope === 'git') {
+    const root = await realpath(path.resolve(config.projectsRoot)).catch(() =>
+      path.resolve(config.projectsRoot),
+    );
+    if (realBase === root || !isPathInside(realBase, root)) return [];
+  } else {
+    const home = await realpath(homedir()).catch(() => homedir());
+    if (realBase === home || !isPathInside(realBase, home)) return [];
+  }
+
+  const raw = input.trim().replace(/\\/g, '/');
+  if (raw.startsWith('/') || /^[A-Za-z]:/.test(raw)) return [];
+  const relative = raw === '.' ? '' : raw.replace(/\/+$/, '').replace(/^\.\/+/, '');
+  const target = path.resolve(realBase, relative || '.');
+  if (target !== realBase && !isPathInside(target, realBase)) return [];
+
+  let directory = target;
+  let prefix = '';
+  if (relative && !/\/$/.test(raw)) {
+    directory = path.dirname(target);
+    prefix = path.basename(target);
+  }
+
+  const realDirectory = await realpath(directory).catch(() => null);
+  if (!realDirectory) return [];
+  if (realDirectory !== realBase && !isPathInside(realDirectory, realBase)) return [];
+
+  const entries = await readdir(realDirectory, { withFileTypes: true }).catch(() => []);
+  return entries
+    .filter(
+      (entry) =>
+        entry.isDirectory() && entry.name.toLowerCase().startsWith(prefix.toLowerCase()),
+    )
+    .sort((left, right) => left.name.localeCompare(right.name))
+    .slice(0, MAX_SUGGESTIONS)
+    .map((entry) => ({
+      name: entry.name,
+      path: path
+        .relative(realBase, path.join(realDirectory, entry.name))
+        .split(path.sep)
+        .join('/'),
+    }));
+}

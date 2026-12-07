@@ -192,7 +192,8 @@ stored value.
 runs once, top to bottom. The single entry with `runner: true` is the long-lived main process:
 Server-manager starts it after all one-shot executions finish and supervises it (start/restart only
 launch the runner; they do not rerun one-shot executions). Exactly one runner is required per
-project.
+project. `workingDirectory` is optional and relative to the project root (for example `packages/api`);
+the project root is used when omitted. Absolute paths and `..` traversal are rejected.
 
 ### `PUT /api/projects/order`
 
@@ -217,8 +218,8 @@ set returns `409` so stale clients cannot drop or duplicate rows.
   "installDirectory": "$HOME/Server/my-api",
   "executions": [
     { "label": "Install", "command": "npm install", "runner": false },
-    { "label": "Build", "command": "npm run build", "runner": false },
-    { "label": "Start", "command": "npm start", "runner": true }
+    { "label": "Build", "command": "npm run build", "workingDirectory": "packages/api", "runner": false },
+    { "label": "Start", "command": "npm start", "workingDirectory": "packages/api", "runner": true }
   ],
   "environmentVariables": { "PORT": "3000" },
   "port": 3000,
@@ -255,6 +256,26 @@ Query params:
 ```
 
 Only immediate subdirectories matching the last path segment are returned, sorted by name.
+
+### `GET /api/projects/subdirectories`
+
+Suggests subdirectories for an execution working directory. Paths in the response are relative to
+the project root.
+
+- `base` — absolute project directory.
+- `input` — relative path typed so far.
+- `scope` — `git` or `local`; the base must be inside the projects root or the daemon user's home,
+  respectively.
+
+```json
+{
+  "directories": [
+    { "name": "api", "path": "packages/api" }
+  ]
+}
+```
+
+`..` traversal and absolute paths are rejected.
 
 ### `GET /api/projects/:id`
 

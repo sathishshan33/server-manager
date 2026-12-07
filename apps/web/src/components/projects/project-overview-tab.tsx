@@ -135,6 +135,11 @@ export function ProjectOverviewTab({
                       <code className="mt-1 block overflow-x-auto whitespace-nowrap font-mono text-[10px] text-subtle">
                         {execution.command}
                       </code>
+                      {execution.workingDirectory ? (
+                        <div className="mt-1 truncate font-mono text-[9px] text-subtle/70">
+                          in /{execution.workingDirectory}
+                        </div>
+                      ) : null}
                     </div>
                   ))}
                 </div>

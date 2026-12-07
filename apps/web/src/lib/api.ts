@@ -107,6 +107,12 @@ export const api = {
         `/api/projects/directories?${query.toString()}`,
       );
     },
+    subdirectories: (base: string, input: string, scope: 'git' | 'local') => {
+      const query = new URLSearchParams({ base, input, scope });
+      return request<{ directories: DirectorySuggestion[] }>(
+        `/api/projects/subdirectories?${query.toString()}`,
+      );
+    },
     get: (id: string) => request<ProjectDto>(`/api/projects/${id}`),
     create: (input: ProjectCreateInput) =>
       request<ProjectDto>('/api/projects', { method: 'POST', body: jsonBody(input) }),

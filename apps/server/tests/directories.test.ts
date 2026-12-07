@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { config } from '../src/config.js';
 import { repositoryFolderName } from '../src/modules/projects/projects.service.js';
-import { listDirectories } from '../src/modules/projects/directories.js';
+import { listDirectories, listSubdirectories } from '../src/modules/projects/directories.js';
 
 const tempDirectories: string[] = [];
 
@@ -60,5 +60,20 @@ describe('directory suggestions', () => {
 
     const outside = await listDirectories(`${directory}/`, 'git');
     expect(outside).toEqual([]);
+  });
+
+  it('lists project-relative execution directories without escaping', async () => {
+    const base = path.join(config.projectsRoot, `exec-dir-test-${randomUUID()}`);
+    tempDirectories.push(base);
+    await mkdir(path.join(base, 'packages', 'api'), { recursive: true });
+    await mkdir(path.join(base, 'apps', 'web'), { recursive: true });
+
+    const top = await listSubdirectories(base, '', 'git');
+    expect(top.map((entry) => entry.path)).toEqual(['apps', 'packages']);
+
+    const nested = await listSubdirectories(base, 'packages/', 'git');
+    expect(nested.map((entry) => entry.path)).toEqual(['packages/api']);
+
+    await expect(listSubdirectories(base, '../', 'git')).resolves.toEqual([]);
   });
 });

@@ -88,7 +88,7 @@ deployment pipeline.
   five minutes and locks again when you leave the tab.
 - Each project defines its own execution pipeline: commands run top to bottom during deployment, and
   exactly one execution is the **runner** — the long-lived main process. All other executions run once
-  and exit.
+  and exit. Every execution can optionally run from a subdirectory of the project root.
 - Git projects clone and pull into `SERVER_MANAGER_PROJECTS_ROOT`. Local projects use an existing
   directory inside the daemon user's home; deployments run the execution pipeline there without
   cloning, fetching, or pulling.
