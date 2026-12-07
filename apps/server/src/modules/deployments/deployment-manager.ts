@@ -1,3 +1,4 @@
+import path from 'node:path';
 import type { DeployRequest, DeploymentDto } from '@server-manager/shared';
 import { actionQueue } from '../../lib/async-queue.js';
 import { safeChildEnv } from '../../lib/child-env.js';
@@ -19,6 +20,10 @@ import {
   requireRunnerExecution,
   resolveExecutionCwd,
 } from '../projects/executions.js';
+import {
+  backupProjectEnv,
+  restoreProjectEnv,
+} from '../projects/project-env.js';
 import {
   finishDeployment,
   getDeployment,
@@ -63,6 +68,7 @@ export class DeploymentManager {
         options: {
           commitHash: request.commitHash ?? null,
           force: project.sourceType === 'git' ? (request.force ?? false) : false,
+          preserveEnv: request.preserveEnv ?? false,
         },
       });
       await markDeploymentRunning(deploymentId);
@@ -111,8 +117,29 @@ export class DeploymentManager {
         await append('system', `Step ${stepNumber}/${totalSteps}: ${message}`);
       };
 
+      const envBackupPath = request.preserveEnv
+        ? path.join(config.tmpDir, `env-preserve-${deploymentId}.bak`)
+        : null;
+      let preservedEnvBackup: string | null = null;
+      const restorePreservedEnv = async (message: string): Promise<void> => {
+        if (!preservedEnvBackup) return;
+        const backup = preservedEnvBackup;
+        await restoreProjectEnv(project.installDirectory, backup);
+        preservedEnvBackup = null;
+        await append('system', message);
+      };
+
       try {
         await append('system', `Deployment ${deploymentId} started for ${project.name}.`);
+        if (envBackupPath) {
+          const backedUp = await backupProjectEnv(project.installDirectory, envBackupPath);
+          if (backedUp) {
+            preservedEnvBackup = envBackupPath;
+            await append('system', 'Preserved project .env before checkout.');
+          } else {
+            await append('system', 'No .env file to preserve.');
+          }
+        }
         const directory = project.installDirectory;
         let commit: { hash: string | null; message: string | null };
 
@@ -160,6 +187,8 @@ export class DeploymentManager {
             },
           });
         }
+
+        await restorePreservedEnv('Restored project .env after checkout.');
 
         for (const [index, execution] of oneShotExecutions.entries()) {
           await nextStep(
@@ -209,6 +238,19 @@ export class DeploymentManager {
         events.emit('projectChanged', project.id);
         return toDeploymentDto(finished ?? currentDeployment!, project.name);
       } catch (error) {
+        if (preservedEnvBackup) {
+          const backup = preservedEnvBackup;
+          try {
+            await restoreProjectEnv(project.installDirectory, backup);
+            preservedEnvBackup = null;
+            await append('system', 'Restored project .env after failed deployment.');
+          } catch (restoreError) {
+            await append(
+              'stderr',
+              `Could not restore preserved .env. Backup kept at ${backup}: ${errorMessage(restoreError)}`,
+            );
+          }
+        }
         const message = cleanLogLine(errorMessage(error), secrets);
         await append('stderr', `Deployment failed: ${message}`);
         const completed = new Date();

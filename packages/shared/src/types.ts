@@ -317,6 +317,8 @@ export interface DeployRequest {
   commitHash?: string;
   /** Overwrite local changes. Requires an explicit user choice in the UI. */
   force?: boolean;
+  /** Back up the project .env before checkout and restore it afterward. */
+  preserveEnv?: boolean;
 }
 
 export interface ProjectCreateInput {

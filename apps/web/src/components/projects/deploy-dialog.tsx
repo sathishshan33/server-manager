@@ -47,6 +47,7 @@ export function DeployDialog({
   const deploy = useDeployProject();
   const { subscribeDeploymentLogs } = useRealtime();
   const [force, setForce] = React.useState(false);
+  const [preserveEnv, setPreserveEnv] = React.useState(false);
   const [showOptions, setShowOptions] = React.useState(true);
   const [phase, setPhase] = React.useState<Phase>('idle');
   const [error, setError] = React.useState<string | null>(null);
@@ -70,6 +71,7 @@ export function DeployDialog({
       setError(null);
       setLines([]);
       setForce(false);
+      setPreserveEnv(false);
       setShowOptions(true);
     }
   }, [open, commitHash]);
@@ -99,6 +101,7 @@ export function DeployDialog({
     try {
       const request: DeployRequest = {
         ...(project.sourceType === 'git' && force ? { force: true } : {}),
+        ...(project.sourceType === 'git' && preserveEnv ? { preserveEnv: true } : {}),
         ...(project.sourceType === 'git' && commitHash ? { commitHash } : {}),
       };
       await deploy.mutateAsync({ projectId: project.id, ...request });
@@ -181,6 +184,19 @@ export function DeployDialog({
                       </p>
                     </div>
                     <Switch checked={force} onCheckedChange={setForce} />
+                  </div>
+                ) : null}
+                {project.sourceType === 'git' ? (
+                  <div className="flex items-center justify-between gap-4 rounded-md border border-line bg-white/[0.015] px-3.5 py-3">
+                    <div>
+                      <Label className="normal-case tracking-normal text-[12px] text-ink">
+                        Preserve .env
+                      </Label>
+                      <p className="mt-0.5 text-[11px] text-subtle">
+                        Back up .env before checkout and restore it afterward.
+                      </p>
+                    </div>
+                    <Switch checked={preserveEnv} onCheckedChange={setPreserveEnv} />
                   </div>
                 ) : null}
                 {project.sourceType === 'git' && force ? (

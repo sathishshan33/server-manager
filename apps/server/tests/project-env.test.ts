@@ -1,9 +1,14 @@
-import { lstat, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AuthService } from '../src/modules/auth/auth.service.js';
-import { readProjectEnv, writeProjectEnv } from '../src/modules/projects/project-env.js';
+import {
+  backupProjectEnv,
+  readProjectEnv,
+  restoreProjectEnv,
+  writeProjectEnv,
+} from '../src/modules/projects/project-env.js';
 
 const tempDirectories: string[] = [];
 
@@ -52,6 +57,32 @@ describe('project .env file', () => {
 
     await expect(readProjectEnv(directory)).rejects.toThrow(/symlinked/i);
     await expect(writeProjectEnv(directory, 'SECRET=inside\n')).rejects.toThrow(/symlinked/i);
+  });
+
+  it('backs up and restores .env, then removes the backup', async () => {
+    const directory = await tempDir();
+    const backupDirectory = await tempDir();
+    const backupPath = path.join(backupDirectory, 'preserved.env');
+    await writeProjectEnv(directory, 'ORIGINAL=1\n');
+
+    await expect(backupProjectEnv(directory, backupPath)).resolves.toBe(true);
+    expect(await readFile(backupPath, 'utf8')).toBe('ORIGINAL=1\n');
+
+    await writeProjectEnv(directory, 'CHANGED=2\n');
+    await restoreProjectEnv(directory, backupPath);
+
+    await expect(readProjectEnv(directory)).resolves.toMatchObject({
+      content: 'ORIGINAL=1\n',
+    });
+    await expect(lstat(backupPath)).rejects.toThrow();
+  });
+
+  it('reports no backup when .env does not exist', async () => {
+    const directory = await tempDir();
+    const backupDirectory = await tempDir();
+    await expect(
+      backupProjectEnv(directory, path.join(backupDirectory, 'missing.env')),
+    ).resolves.toBe(false);
   });
 
   it('rejects writes when the project directory is missing', async () => {

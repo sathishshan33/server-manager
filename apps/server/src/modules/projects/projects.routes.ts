@@ -66,6 +66,7 @@ const deploySchema = z
   .object({
     commitHash: z.string().regex(/^[0-9a-f]{7,40}$/i).optional(),
     force: z.boolean().optional(),
+    preserveEnv: z.boolean().optional(),
   })
   .strict()
   .default({});

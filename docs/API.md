@@ -386,6 +386,7 @@ policy is applied independently.
 ```json
 {
   "force": false,
+  "preserveEnv": false,
   "commitHash": "optional-7-to-40-char-hex"
 }
 ```
@@ -393,7 +394,8 @@ policy is applied independently.
 All fields optional. The request is synchronous and returns the final `Deployment`. Progress is
 streamed over WebSocket as the deployment runs. If the working tree is dirty and `force` is false,
 the endpoint returns `409 git_dirty_worktree`. Setting `commitHash` checks out that commit in
-detached HEAD mode for a rollback deploy.
+detached HEAD mode for a rollback deploy. Setting `preserveEnv` copies the project `.env` to a
+private temporary file before Git checkout and restores it immediately after checkout.
 
 Deployments run the project's non-runner executions in order, then start the runner. A project
 without a runner cannot be deployed (`409 runner_missing`). For `sourceType: "local"`, Corral

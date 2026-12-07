@@ -1,4 +1,4 @@
-import { chmod, lstat, readFile, stat, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, lstat, mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { ProjectEnvResponse } from '@server-manager/shared';
 import { AppError } from '../../lib/errors.js';
@@ -44,8 +44,7 @@ export async function readProjectEnv(directory: string): Promise<ProjectEnvRespo
 export async function writeProjectEnv(
   directory: string,
   content: string,
-): Promise<ProjectEnvResponse> {
-  if (Buffer.byteLength(content, 'utf8') > MAX_ENV_BYTES) {
+): Promise<ProjectEnvResponse> {  if (Buffer.byteLength(content, 'utf8') > MAX_ENV_BYTES) {
     throw new AppError('.env is larger than 256 KiB', {
       statusCode: 413,
       code: 'env_too_large',
@@ -83,4 +82,47 @@ export async function writeProjectEnv(
     content,
     modifiedAt: info.mtime.toISOString(),
   };
+}
+
+/** Copy the current .env to a backup path outside the project directory. */
+export async function backupProjectEnv(directory: string, backupPath: string): Promise<boolean> {
+  const file = envPath(directory);
+  const info = await lstat(file).catch(() => null);
+  if (!info) return false;
+  if (info.isSymbolicLink()) {
+    throw new AppError('Refusing to preserve a symlinked .env file', {
+      statusCode: 409,
+      code: 'env_is_symlink',
+    });
+  }
+  if (!info.isFile()) {
+    throw new AppError('.env is not a regular file', {
+      statusCode: 409,
+      code: 'env_not_file',
+    });
+  }
+
+  await mkdir(path.dirname(backupPath), { recursive: true, mode: 0o700 });
+  await copyFile(file, backupPath);
+  await chmod(backupPath, 0o600).catch(() => undefined);
+  return true;
+}
+
+/** Restore a preserved .env and remove the backup file. */
+export async function restoreProjectEnv(directory: string, backupPath: string): Promise<void> {
+  const file = envPath(directory);
+  const existing = await lstat(file).catch(() => null);
+  if (existing?.isSymbolicLink()) {
+    // Never follow a symlink planted by a checkout.
+    await unlink(file);
+  } else if (existing && !existing.isFile()) {
+    throw new AppError('.env is not a regular file', {
+      statusCode: 409,
+      code: 'env_not_file',
+    });
+  }
+
+  await copyFile(backupPath, file);
+  await chmod(file, 0o600).catch(() => undefined);
+  await unlink(backupPath).catch(() => undefined);
 }
