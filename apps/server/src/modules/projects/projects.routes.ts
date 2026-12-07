@@ -5,6 +5,7 @@ import { parseInput, parseLogTypes } from '../../lib/http.js';
 import { NotFoundError } from '../../lib/errors.js';
 import { toDeploymentDto } from '../../lib/format.js';
 import { exportProjectLogs, queryProjectLogs } from '../logs/log-files.js';
+import { listDirectories } from './directories.js';
 import { getDeployment, listDeployments } from '../deployments/deployments.repository.js';
 import { listSessions } from '../processes/sessions.repository.js';
 import { getProjectSamples } from '../monitoring/metrics.repository.js';
@@ -29,7 +30,7 @@ const createSchema = z
     sourceType: z.enum(['git', 'local']).optional(),
     repositoryUrl: z.string().min(1).max(2048).optional(),
     branch: z.string().min(1).max(255).optional(),
-    installDirectory: z.string().min(1).max(4096),
+    installDirectory: z.string().max(4096).optional(),
     executions: executionsSchema,
     environmentVariables: envSchema.optional(),
     port: z.number().int().min(1).max(65535).nullable().optional(),
@@ -91,6 +92,11 @@ const hoursQuerySchema = z.object({
   hours: z.coerce.number().min(1).max(24 * 90).default(6),
 });
 
+const directoryQuerySchema = z.object({
+  input: z.string().max(4096).default(''),
+  scope: z.enum(['git', 'local']).default('git'),
+});
+
 export async function registerProjectRoutes(app: FastifyInstance): Promise<void> {
   const guard = { preHandler: requireAuth };
   const downloadGuard = {
@@ -112,6 +118,14 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
     app.realtimeHub.broadcastProject(project);
     reply.code(201);
     return project;
+  });
+
+  app.get('/api/projects/directories', {
+    preHandler: requireAuth,
+    config: { rateLimit: { max: 300, timeWindow: '1 minute' } },
+  }, async (request) => {
+    const query = parseInput(directoryQuerySchema, request.query, 'Directory query');
+    return { directories: await listDirectories(query.input, query.scope) };
   });
 
   app.get('/api/projects/:id', guard, async (request) => {

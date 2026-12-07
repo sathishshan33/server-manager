@@ -1,6 +1,7 @@
 import type {
   DeploymentDto,
   DeployRequest,
+  DirectorySuggestion,
   GitBranch,
   GitStatus,
   LogsResponse,
@@ -98,6 +99,12 @@ export const api = {
         method: 'PUT',
         body: jsonBody(input),
       }),
+    directories: (input: string, scope: 'git' | 'local') => {
+      const query = new URLSearchParams({ input, scope });
+      return request<{ directories: DirectorySuggestion[] }>(
+        `/api/projects/directories?${query.toString()}`,
+      );
+    },
     get: (id: string) => request<ProjectDto>(`/api/projects/${id}`),
     create: (input: ProjectCreateInput) =>
       request<ProjectDto>('/api/projects', { method: 'POST', body: jsonBody(input) }),

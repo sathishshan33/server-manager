@@ -22,6 +22,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { SectionCard } from '@/components/projects/section-card';
+import { DirectoryPicker } from '@/components/projects/directory-picker';
 import { useCreateProject } from '@/hooks/use-project-actions';
 import { cn } from '@/lib/utils';
 
@@ -167,12 +168,11 @@ export function ProjectForm({
     if (values.sourceType === 'git' && !values.repositoryUrl.trim()) {
       return setError('Git repository URL is required for Git projects.');
     }
-    if (!values.installDirectory.trim()) {
-      return setError(
-        values.sourceType === 'local'
-          ? 'Local project directory is required.'
-          : 'Installation directory is required.',
-      );
+    if (values.sourceType === 'local' && !values.installDirectory.trim()) {
+      return setError('Local project directory is required.');
+    }
+    if (project && !values.installDirectory.trim()) {
+      return setError('Installation directory is required.');
     }
     if (values.executions.length === 0) {
       return setError('Add at least one execution.');
@@ -206,7 +206,7 @@ export function ProjectForm({
         values.sourceType === 'git' ? values.repositoryUrl.trim() : undefined,
       branch:
         values.sourceType === 'git' ? values.branch.trim() || 'main' : 'local',
-      installDirectory: values.installDirectory.trim(),
+      installDirectory: values.installDirectory.trim() || undefined,
       executions,
       environmentVariables,
       port,
@@ -320,29 +320,34 @@ export function ProjectForm({
 
         <Field
           label={values.sourceType === 'local' ? 'Project directory' : 'Installation directory'}
-          required
+          required={values.sourceType === 'local' || Boolean(project)}
           hint={
             values.sourceType === 'local'
               ? 'Absolute path to an existing folder'
-              : 'Inside SERVER_MANAGER_PROJECTS_ROOT'
+              : 'Optional — defaults to a new folder named after the repository'
           }
         >
-          <Input
+          <DirectoryPicker
             value={values.installDirectory}
-            onChange={(event) => update('installDirectory', event.target.value)}
+            onChange={(value) => update('installDirectory', value)}
+            scope={values.sourceType === 'local' ? 'local' : 'git'}
             placeholder={
               values.sourceType === 'local'
                 ? '/home/sathishshan/projects/my-api'
                 : '$HOME/Server/my-api'
             }
-            spellCheck={false}
-            className="font-mono text-[12px]"
           />
         </Field>
+        {values.sourceType === 'git' && !values.installDirectory.trim() ? (
+          <p className="rounded-md border border-line/70 bg-white/[0.015] px-3 py-2 text-[10px] leading-5 text-subtle">
+            The folder is created inside the server&apos;s projects root on the first deploy.
+          </p>
+        ) : null}
         {values.sourceType === 'local' ? (
           <p className="rounded-md border border-line/70 bg-white/[0.015] px-3 py-2 text-[10px] leading-5 text-subtle">
-            The folder must already exist on the server and be readable by the daemon user. Git is
-            optional; existing Git metadata is shown read-only but will not be updated automatically.
+            The folder must already exist inside your home directory and be readable by the daemon
+            user. Git is optional; existing Git metadata is shown read-only but will not be updated
+            automatically.
           </p>
         ) : null}
       </SectionCard>

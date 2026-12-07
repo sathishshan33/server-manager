@@ -322,7 +322,8 @@ export interface ProjectCreateInput {
   repositoryUrl?: string;
   /** Required when sourceType is "git". Ignored for local folders. */
   branch?: string;
-  installDirectory: string;
+  /** Required for local projects. Optional for Git projects: a folder is allocated under the projects root when omitted. */
+  installDirectory?: string;
   /** Ordered pipeline; exactly one entry must be the runner. */
   executions: ProjectExecutionInput[];
   environmentVariables?: Record<string, string>;
@@ -338,6 +339,11 @@ export type ProjectUpdateInput = Partial<Omit<ProjectCreateInput, 'sourceType'>>
 export interface ProjectReorderInput {
   /** Complete ordered list of project ids. */
   ids: string[];
+}
+
+export interface DirectorySuggestion {
+  name: string;
+  path: string;
 }
 
 export interface DatabaseDumpDto {

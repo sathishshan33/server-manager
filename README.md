@@ -87,9 +87,9 @@ deployment pipeline.
 - Each project defines its own execution pipeline: commands run top to bottom during deployment, and
   exactly one execution is the **runner** — the long-lived main process. All other executions run once
   and exit.
-- Git projects clone and pull into `SERVER_MANAGER_PROJECTS_ROOT`. Local projects use any existing
-  absolute directory on the server; deployments run the execution pipeline there without cloning,
-  fetching, or pulling.
+- Git projects clone and pull into `SERVER_MANAGER_PROJECTS_ROOT`. Local projects use an existing
+  directory inside the daemon user's home; deployments run the execution pipeline there without
+  cloning, fetching, or pulling.
 - Git projects refuse non-empty non-Git directories and origin mismatches.
 - Commands are executed with `spawn()` argument arrays, never through a shell. Shell metacharacters
   are rejected.
@@ -281,9 +281,9 @@ multi-user RBAC system.
 
 1. Click **New project**.
 2. Choose **Git repository** or **Local folder**.
-   - Git: enter the repository URL, branch, and a directory inside
-     `SERVER_MANAGER_PROJECTS_ROOT`.
-   - Local: enter the absolute path of an existing folder on the server.
+   - Git: enter the repository URL and branch. Leave the directory empty to create a folder named
+     after the repository inside `SERVER_MANAGER_PROJECTS_ROOT`, or pick one from the suggestions.
+   - Local: enter or pick the absolute path of an existing folder on the server.
 3. Add executions; mark exactly one as the runner.
 4. Add environment variables if needed.
 5. Save, then click **Deploy**.
@@ -357,7 +357,7 @@ on boot.
 | `SERVER_MANAGER_ADMIN_PASSWORD_HASH` | **yes** | — | bcrypt hash from `npm run hash-password`. |
 | `SERVER_MANAGER_SESSION_SECRET` | **yes** | — | ≥32 chars; signs session cookies. |
 | `SERVER_MANAGER_ENCRYPTION_KEY` | **yes** | — | 64 hex chars / 32-byte base64; encrypts env vars. |
-| `SERVER_MANAGER_PROJECTS_ROOT` | no | `$HOME/Server` | Git projects clone here. Local projects may use any existing absolute directory. |
+| `SERVER_MANAGER_PROJECTS_ROOT` | no | `$HOME/Server` | Git projects clone here. Local projects must be inside the daemon user's home directory. |
 | `SERVER_MANAGER_DATA_DIR` | no | `$HOME/.local/share/server-manager` | Logs, temp files, runtime data. |
 | `SERVER_MANAGER_SESSION_TTL_HOURS` | no | `168` | Login session lifetime. |
 | `SERVER_MANAGER_COOKIE_SECURE` | no | `false` | Set true when served over HTTPS. |

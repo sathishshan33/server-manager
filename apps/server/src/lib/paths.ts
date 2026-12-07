@@ -77,11 +77,16 @@ export async function validateProjectDirectory(input: string): Promise<string> {
 }
 
 /**
- * Local projects point at an existing folder anywhere on the host. Corral never
+ * Local projects point at an existing folder. New projects are restricted to the
+ * daemon user's home; existing directories are still validated on deploy/delete.
+ * Corral never
  * clones, fetches, or checks out in this mode: it only runs the configured
  * install/build/start commands in that directory.
  */
-export async function validateLocalProjectDirectory(input: string): Promise<string> {
+export async function validateLocalProjectDirectory(
+  input: string,
+  options: { restrictToHome?: boolean } = {},
+): Promise<string> {
   if (!input || !input.trim()) throw new ValidationError('Project directory is required');
   if (input.includes('\0')) throw new ValidationError('Project directory is invalid');
 
@@ -109,6 +114,11 @@ export async function validateLocalProjectDirectory(input: string): Promise<stri
   const home = await realpath(homedir()).catch(() => homedir());
   if (real === home) {
     throw new ValidationError('The home directory itself cannot be used as a project directory');
+  }
+  if (options.restrictToHome && !isPathInside(real, home)) {
+    throw new ValidationError(
+      'Local project directories must be inside your home directory. Other users and system paths are not allowed.',
+    );
   }
 
   if (process.platform === 'linux') {

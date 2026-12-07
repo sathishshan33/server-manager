@@ -1,4 +1,5 @@
-import { lstat, rm } from 'node:fs/promises';
+import { lstat, rm, stat } from 'node:fs/promises';
+import path from 'node:path';
 import type {
   ProjectCreateInput,
   ProjectDto,
@@ -8,6 +9,7 @@ import type {
   RestartPolicy,
 } from '@server-manager/shared';
 import { actionQueue } from '../../lib/async-queue.js';
+import { config } from '../../config.js';
 import {
   decryptJson,
   encryptJson,
@@ -111,15 +113,18 @@ export class ProjectsService {
       throw new ValidationError('Unsupported project source type');
     }
     const isLocal = sourceType === 'local';
-    const directory = isLocal
-      ? await validateLocalProjectDirectory(input.installDirectory)
-      : await validateProjectDirectory(input.installDirectory);
-    if (await findProjectByDirectory(directory)) {
-      throw new ConflictError(`Another project already uses ${directory}`);
-    }
     const repositoryUrl = isLocal
       ? ''
       : validateRepositoryUrl(input.repositoryUrl ?? '');
+    const requestedDirectory = input.installDirectory?.trim() ?? '';
+    const directory = isLocal
+      ? await validateLocalProjectDirectory(requestedDirectory, { restrictToHome: true })
+      : requestedDirectory
+        ? await validateProjectDirectory(requestedDirectory)
+        : await defaultGitProjectDirectory(name, repositoryUrl);
+    if (await findProjectByDirectory(directory)) {
+      throw new ConflictError(`Another project already uses ${directory}`);
+    }
     const branch = isLocal ? 'local' : normalizeBranch(input.branch || 'main');
     const executions = normalizeExecutions(input.executions);
     const environment = validateEnvironmentVariables(input.environmentVariables);
@@ -174,7 +179,9 @@ export class ProjectsService {
     const directory =
       input.installDirectory !== undefined
         ? existing.sourceType === 'local'
-          ? await validateLocalProjectDirectory(input.installDirectory)
+          ? await validateLocalProjectDirectory(input.installDirectory, {
+              restrictToHome: input.installDirectory !== existing.installDirectory,
+            })
           : await validateProjectDirectory(input.installDirectory)
         : existing.installDirectory;
     if (directory !== existing.installDirectory) {
@@ -373,6 +380,49 @@ async function uniqueSlug(name: string): Promise<string> {
     slug = `${base}-${counter}`;
     counter += 1;
   }
+}
+
+export function repositoryFolderName(repositoryUrl: string): string {
+  let value = repositoryUrl.trim().replace(/\/+$/, '');
+  if (value.startsWith('file://')) value = value.slice('file://'.length);
+  const scpLike = /^[^@]+@[^:]+:(.+)$/.exec(value);
+  if (scpLike?.[1]) {
+    value = scpLike[1];
+  } else {
+    try {
+      value = new URL(value).pathname;
+    } catch {
+      // Local filesystem paths are allowed when local repositories are enabled.
+    }
+  }
+  const segment = value.split(/[\\/]/).filter(Boolean).pop() ?? '';
+  return segment.replace(/\.git$/i, '');
+}
+
+async function defaultGitProjectDirectory(
+  projectName: string,
+  repositoryUrl: string,
+): Promise<string> {
+  const rawName = repositoryFolderName(repositoryUrl) || projectName;
+  const folder =
+    rawName
+      .replace(/[^A-Za-z0-9._-]+/g, '-')
+      .replace(/^[-.]+|[-.]+$/g, '')
+      .slice(0, 100) || 'project';
+  const root = path.resolve(config.projectsRoot);
+
+  for (let attempt = 1; attempt <= 50; attempt += 1) {
+    const candidate = path.join(root, attempt === 1 ? folder : `${folder}-${attempt}`);
+    if (await stat(candidate).catch(() => null)) continue;
+    const valid = await validateProjectDirectory(candidate).catch(() => null);
+    if (!valid) continue;
+    if (await findProjectByDirectory(valid)) continue;
+    return valid;
+  }
+
+  throw new ValidationError(
+    'Could not allocate an automatic installation directory. Enter one manually.',
+  );
 }
 
 function clamp(value: number, min: number, max: number): number {

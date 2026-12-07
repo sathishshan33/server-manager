@@ -111,7 +111,7 @@ A project has a source type:
 - **git** — Corral owns the checkout. The installation directory must be inside
   `SERVER_MANAGER_PROJECTS_ROOT`; deploy verifies the origin, fetches, checks out a branch or
   historical commit, and fast-forwards.
-- **local** — Corral points at an existing absolute directory anywhere on the host. It validates the
+- **local** — Corral points at an existing absolute directory inside the daemon user's home. It validates the
   folder, runs the execution pipeline in place, then starts the runner. It never clones, fetches,
   pulls, checks out, or overwrites files. If the folder is itself a Git repository, the current
   commit is recorded as read-only metadata.

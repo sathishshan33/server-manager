@@ -229,11 +229,32 @@ set returns `409` so stale clients cannot drop or duplicate rows.
 }
 ```
 
-`sourceType` is `git` (default) or `local`. For `git`, `repositoryUrl` and `branch` are required and
-the install directory must be inside `SERVER_MANAGER_PROJECTS_ROOT`. For `local`, point
-`installDirectory` at an existing absolute directory anywhere on the host; Git fields are ignored.
-`executions` requires at least one entry and exactly one runner; ids are generated when omitted.
-Returns `201` with the project.
+`sourceType` is `git` (default) or `local`. For `git`, `repositoryUrl` and `branch` are required. The
+install directory must be inside `SERVER_MANAGER_PROJECTS_ROOT`; when `installDirectory` is omitted,
+a folder named after the repository is allocated there automatically (with a numeric suffix if
+needed). For `local`, `installDirectory` is required and must point at an existing absolute directory
+inside the daemon user's home; Git fields are ignored. `executions` requires at least one entry and
+exactly one runner; ids are generated when omitted. Returns `201` with the project.
+
+### `GET /api/projects/directories`
+
+Returns directory suggestions for a project path field.
+
+Query params:
+
+- `input` — the text typed so far. Empty lists the base directory.
+- `scope` — `git` (confined to `SERVER_MANAGER_PROJECTS_ROOT`) or `local` (confined to the daemon
+  user's home directory).
+
+```json
+{
+  "directories": [
+    { "name": "my-api", "path": "/home/user/Server/my-api" }
+  ]
+}
+```
+
+Only immediate subdirectories matching the last path segment are returned, sorted by name.
 
 ### `GET /api/projects/:id`
 
