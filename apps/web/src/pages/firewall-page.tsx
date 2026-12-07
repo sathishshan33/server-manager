@@ -470,7 +470,7 @@ export function FirewallPage() {
                   Default Incoming
                 </div>
                 <div className="mt-1 font-mono text-base font-semibold uppercase text-ink">
-                  {data?.defaultIncoming ?? '—'}
+                  {data?.defaultIncoming ?? '-'}
                 </div>
               </CardContent>
             </Card>
@@ -481,7 +481,7 @@ export function FirewallPage() {
                   Default Outgoing
                 </div>
                 <div className="mt-1 font-mono text-base font-semibold uppercase text-ink">
-                  {data?.defaultOutgoing ?? '—'}
+                  {data?.defaultOutgoing ?? '-'}
                 </div>
               </CardContent>
             </Card>
@@ -848,9 +848,9 @@ export function FirewallPage() {
                           <td className="py-2.5 pr-3 font-mono text-ink">{rule.to}</td>
                           <td className="py-2.5 pr-3 font-mono text-muted">{rule.from}</td>
                           <td className="py-2.5 pr-3 font-mono text-subtle">
-                            {rule.interfaceIn ?? rule.interfaceOut ?? '—'}
+                            {rule.interfaceIn ?? rule.interfaceOut ?? '-'}
                           </td>
-                          <td className="py-2.5 pr-3 text-subtle">{rule.comment ?? '—'}</td>
+                          <td className="py-2.5 pr-3 text-subtle">{rule.comment ?? '-'}</td>
                           <td className="py-2.5 text-right">
                             <Button
                               variant="ghost"

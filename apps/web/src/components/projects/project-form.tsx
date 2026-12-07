@@ -404,7 +404,7 @@ export function ProjectForm({
           hint={
             values.sourceType === 'local'
               ? 'Absolute path to an existing folder'
-              : 'Optional — defaults to a new folder named after the repository'
+              : 'Optional - defaults to a new folder named after the repository'
           }
         >
           <DirectoryPicker
@@ -617,7 +617,7 @@ export function ProjectForm({
         <datalist id={systemdDatalistId}>
           {systemdUnits.map((item) => (
             <option key={`${item.scope}:${item.unit}`} value={item.unit}>
-              {item.description ? `${item.scope} — ${item.description}` : item.scope}
+              {item.description ? `${item.scope} - ${item.description}` : item.scope}
             </option>
           ))}
         </datalist>

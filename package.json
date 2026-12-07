@@ -2,7 +2,7 @@
   "name": "server-manager",
   "version": "0.1.0",
   "private": true,
-  "description": "Server-manager — Self-hosted Linux server control plane for deployments, process supervision, monitoring, uptime, logs, and UFW firewall.",
+  "description": "Server-manager: Self-hosted Linux server control plane for deployments, process supervision, monitoring, uptime, logs, and UFW firewall.",
   "workspaces": [
     "apps/*",
     "packages/*"

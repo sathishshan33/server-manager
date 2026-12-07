@@ -1,5 +1,5 @@
 [Unit]
-Description=Server-manager UFW Bridge — privileged firewall socket helper
+Description=Server-manager UFW Bridge - privileged firewall socket helper
 After=network.target ufw.service
 Wants=ufw.service
 

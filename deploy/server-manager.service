@@ -1,5 +1,5 @@
 [Unit]
-Description=Server-manager — self-hosted application supervisor
+Description=Server-manager - self-hosted application supervisor
 Documentation=file:///home/sathishshan/MyDisk/Server/server-manager/README.md
 After=network-online.target
 Wants=network-online.target
