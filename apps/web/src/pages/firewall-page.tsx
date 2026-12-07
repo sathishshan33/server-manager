@@ -1,6 +1,10 @@
 import * as React from 'react';
+import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
+  KeyRound,
+  Lock,
+  Mail,
   Plus,
   RefreshCw,
   Shield,
@@ -49,8 +53,12 @@ import {
   useDeleteFirewallRule,
   useEnableFirewall,
   useFirewallStatus,
+  useFirewallTwoFactorStatus,
+  useLockFirewall,
   useReloadFirewall,
+  useSendFirewallCode,
   useUpdateFirewallDefaults,
+  useVerifyFirewallCode,
 } from '@/hooks/use-firewall';
 import { cn } from '@/lib/utils';
 
@@ -61,8 +69,43 @@ function actionBadgeTone(action: string): string {
   return 'border-danger/30 bg-danger/10 text-danger';
 }
 
+function formatCountdown(ms: number): string {
+  const totalSec = Math.max(0, Math.ceil(ms / 1000));
+  const min = Math.floor(totalSec / 60);
+  const sec = totalSec % 60;
+  return `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+}
+
 export function FirewallPage() {
-  const statusQuery = useFirewallStatus();
+  const twoFactorQuery = useFirewallTwoFactorStatus();
+  const sendCodeMutation = useSendFirewallCode();
+  const verifyCodeMutation = useVerifyFirewallCode();
+  const lockMutation = useLockFirewall();
+
+  const twoFactor = twoFactorQuery.data;
+  const unlocked = Boolean(twoFactor?.unlocked);
+
+  const [otpCode, setOtpCode] = React.useState('');
+  const [nowMs, setNowMs] = React.useState(() => Date.now());
+
+  React.useEffect(() => {
+    if (unlocked) return;
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [unlocked]);
+
+  const challengeExpiresMs = twoFactor?.challengeExpiresAt
+    ? new Date(twoFactor.challengeExpiresAt).getTime()
+    : 0;
+  const resendAvailableMs = twoFactor?.resendAvailableAt
+    ? new Date(twoFactor.resendAvailableAt).getTime()
+    : 0;
+  const challengeRemainingMs = Math.max(0, challengeExpiresMs - nowMs);
+  const resendRemainingMs = Math.max(0, resendAvailableMs - nowMs);
+  const hasActiveChallenge = Boolean(twoFactor?.challengePending && challengeRemainingMs > 0);
+  const challengeExpired = Boolean(twoFactor?.challengeExpiresAt && challengeRemainingMs === 0);
+
+  const statusQuery = useFirewallStatus(unlocked);
   const enableMutation = useEnableFirewall();
   const reloadMutation = useReloadFirewall();
   const defaultsMutation = useUpdateFirewallDefaults();
@@ -172,45 +215,185 @@ export function FirewallPage() {
         title="Firewall (UFW)"
         description="Manage Uncomplicated Firewall rules, default policies, and logging via the privileged root bridge."
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => statusQuery.refetch()}
-              disabled={statusQuery.isFetching}
-            >
-              <RefreshCw
-                className={cn('mr-1.5 h-3.5 w-3.5', statusQuery.isFetching && 'animate-spin')}
-              />
-              Refresh
-            </Button>
-            {connected && installed ? (
-              <>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => reloadMutation.mutate()}
-                  disabled={anyMutating}
-                >
-                  Reload
-                </Button>
-                {!data?.active ? (
+          unlocked ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => statusQuery.refetch()}
+                disabled={statusQuery.isFetching}
+              >
+                <RefreshCw
+                  className={cn('mr-1.5 h-3.5 w-3.5', statusQuery.isFetching && 'animate-spin')}
+                />
+                Refresh
+              </Button>
+              {connected && installed ? (
+                <>
                   <Button
+                    variant="outline"
                     size="sm"
-                    onClick={() => setConfirmEnableOpen(true)}
+                    onClick={() => reloadMutation.mutate()}
                     disabled={anyMutating}
                   >
-                    <ShieldCheck className="mr-1.5 h-3.5 w-3.5" />
-                    Enable UFW
+                    Reload
                   </Button>
-                ) : null}
-              </>
-            ) : null}
-          </div>
+                  {!data?.active ? (
+                    <Button
+                      size="sm"
+                      onClick={() => setConfirmEnableOpen(true)}
+                      disabled={anyMutating}
+                    >
+                      <ShieldCheck className="mr-1.5 h-3.5 w-3.5" />
+                      Enable UFW
+                    </Button>
+                  ) : null}
+                </>
+              ) : null}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => lockMutation.mutate()}
+                disabled={lockMutation.isPending}
+              >
+                <Lock className="mr-1.5 h-3.5 w-3.5" />
+                Lock
+              </Button>
+            </div>
+          ) : null
         }
       />
 
-      {data && !connected ? (
+      {!unlocked ? (
+        <Card className="mx-auto max-w-lg">
+          <CardHeader className="border-b border-line/70 pb-3.5">
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <KeyRound className="h-4 w-4 text-accent" />
+              Email Two-Factor Authentication Required
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4 p-5 text-xs">
+            {twoFactorQuery.isLoading ? (
+              <div className="text-subtle">Checking Firewall 2FA status…</div>
+            ) : !twoFactor?.configuredEmail ? (
+              <div className="space-y-3">
+                <p className="text-muted">
+                  No 2FA email is configured yet. Set your recipient email in{' '}
+                  <span className="text-ink">Settings → Security</span> to unlock the Firewall tab.
+                </p>
+                <Button asChild size="sm">
+                  <Link to="/settings?section=security">Configure 2FA Email</Link>
+                </Button>
+              </div>
+            ) : !twoFactor.smtpConfigured ? (
+              <div className="space-y-2 rounded-md border border-warning/30 bg-warning/[0.04] p-3 text-muted">
+                <div className="font-medium text-warning">SMTP not configured</div>
+                <p>
+                  Set <code className="text-ink">SERVER_MANAGER_SMTP_HOST</code> (and credentials)
+                  in <code className="text-ink">.env</code> and restart{' '}
+                  <code className="text-ink">server-manager</code> so 6-digit codes can be sent to{' '}
+                  <span className="font-mono text-ink">{twoFactor.configuredEmail}</span>.
+                </p>
+              </div>
+            ) : (
+              <>
+                <p className="text-muted">
+                  Send a 6-digit verification code to{' '}
+                  <span className="font-mono text-ink">{twoFactor.configuredEmail}</span>. You have
+                  2 minutes to verify before the code expires.
+                </p>
+
+                {!hasActiveChallenge && !challengeExpired ? (
+                  <Button
+                    onClick={() => {
+                      setOtpCode('');
+                      sendCodeMutation.mutate();
+                    }}
+                    disabled={sendCodeMutation.isPending}
+                    className="w-full"
+                  >
+                    <Mail className="mr-1.5 h-3.5 w-3.5" />
+                    {sendCodeMutation.isPending ? 'Sending code…' : 'Send 6-digit code'}
+                  </Button>
+                ) : (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (/^\d{6}$/.test(otpCode.trim())) {
+                        verifyCodeMutation.mutate(otpCode.trim());
+                      }
+                    }}
+                    className="space-y-3"
+                  >
+                    <div className="flex items-center justify-between rounded-md border border-line bg-[#0a0c0f] px-3 py-2">
+                      <span className="text-subtle">
+                        {hasActiveChallenge ? 'Code expires in' : 'Code expired'}
+                      </span>
+                      <span
+                        className={cn(
+                          'font-mono text-xs font-semibold',
+                          hasActiveChallenge ? 'text-accent' : 'text-danger',
+                        )}
+                      >
+                        {hasActiveChallenge ? formatCountdown(challengeRemainingMs) : '00:00'}
+                      </span>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor="firewall-otp" className="text-xs">
+                        6-digit verification code
+                      </Label>
+                      <Input
+                        id="firewall-otp"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        maxLength={6}
+                        value={otpCode}
+                        onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        placeholder="000000"
+                        className="text-center font-mono text-base tracking-[0.35em]"
+                        autoFocus
+                      />
+                    </div>
+
+                    <div className="flex gap-2">
+                      <Button
+                        type="submit"
+                        className="flex-1"
+                        disabled={
+                          !hasActiveChallenge ||
+                          otpCode.length !== 6 ||
+                          verifyCodeMutation.isPending
+                        }
+                      >
+                        {verifyCodeMutation.isPending ? 'Verifying…' : 'Verify & Unlock'}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={
+                          sendCodeMutation.isPending ||
+                          (hasActiveChallenge && resendRemainingMs > 0)
+                        }
+                        onClick={() => {
+                          setOtpCode('');
+                          sendCodeMutation.mutate();
+                        }}
+                      >
+                        {hasActiveChallenge && resendRemainingMs > 0
+                          ? `Resend (${Math.ceil(resendRemainingMs / 1000)}s)`
+                          : 'Resend code'}
+                      </Button>
+                    </div>
+                  </form>
+                )}
+              </>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {unlocked && data && !connected ? (
         <Card className="border-warning/30 bg-warning/[0.04]">
           <CardHeader className="pb-2">
             <CardTitle className="flex items-center gap-2 text-sm text-warning">
@@ -232,7 +415,7 @@ export function FirewallPage() {
         </Card>
       ) : null}
 
-      {data && connected && !installed ? (
+      {unlocked && data && connected && !installed ? (
         <Card className="border-warning/30 bg-warning/[0.04]">
           <CardHeader className="pb-2">
             <CardTitle className="flex items-center gap-2 text-sm text-warning">
@@ -247,7 +430,7 @@ export function FirewallPage() {
         </Card>
       ) : null}
 
-      {connected && installed ? (
+      {unlocked && connected && installed ? (
         <>
           {/* Status summary */}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

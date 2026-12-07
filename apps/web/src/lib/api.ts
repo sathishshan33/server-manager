@@ -30,6 +30,9 @@ import type {
   UfwDefaultsInput,
   UfwRuleInput,
   UfwStatusResponse,
+  FirewallTwoFactorSendResponse,
+  FirewallTwoFactorStatusResponse,
+  FirewallTwoFactorVerifyResponse,
 } from '@server-manager/shared';
 
 export class ApiError extends Error {
@@ -80,6 +83,20 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
 function jsonBody(value: unknown): string {
   return JSON.stringify(value);
+}
+
+let firewallToken: string | null = null;
+
+export function getFirewallToken(): string | null {
+  return firewallToken;
+}
+
+export function setFirewallToken(token: string | null): void {
+  firewallToken = token;
+}
+
+function firewallHeaders(): Record<string, string> {
+  return firewallToken ? { 'x-firewall-token': firewallToken } : {};
 }
 
 export const api = {
@@ -265,30 +282,60 @@ export const api = {
       }),
   },
   firewall: {
-    status: () => request<UfwStatusResponse>('/api/firewall/status'),
+    twoFactor: {
+      status: () =>
+        request<FirewallTwoFactorStatusResponse>('/api/firewall/2fa/status', {
+          headers: firewallHeaders(),
+        }),
+      send: () =>
+        request<FirewallTwoFactorSendResponse>('/api/firewall/2fa/send', {
+          method: 'POST',
+          body: jsonBody({}),
+        }),
+      verify: (code: string) =>
+        request<FirewallTwoFactorVerifyResponse>('/api/firewall/2fa/verify', {
+          method: 'POST',
+          body: jsonBody({ code }),
+        }),
+      lock: () =>
+        request<{ ok: boolean }>('/api/firewall/2fa/lock', {
+          method: 'POST',
+          headers: firewallHeaders(),
+          body: jsonBody({}),
+        }),
+    },
+    status: () =>
+      request<UfwStatusResponse>('/api/firewall/status', {
+        headers: firewallHeaders(),
+      }),
     enable: () =>
       request<UfwStatusResponse>('/api/firewall/enable', {
         method: 'POST',
+        headers: firewallHeaders(),
         body: jsonBody({}),
       }),
     reload: () =>
       request<UfwStatusResponse>('/api/firewall/reload', {
         method: 'POST',
+        headers: firewallHeaders(),
         body: jsonBody({}),
       }),
     updateDefaults: (payload: UfwDefaultsInput) =>
       request<UfwStatusResponse>('/api/firewall/defaults', {
         method: 'PATCH',
+        headers: firewallHeaders(),
         body: jsonBody(payload),
       }),
     addRule: (payload: UfwRuleInput) =>
       request<UfwStatusResponse>('/api/firewall/rules', {
         method: 'POST',
+        headers: firewallHeaders(),
         body: jsonBody(payload),
       }),
     deleteRule: (number: number) =>
       request<UfwStatusResponse>(`/api/firewall/rules/${number}`, {
         method: 'DELETE',
+        headers: firewallHeaders(),
       }),
   },
 };

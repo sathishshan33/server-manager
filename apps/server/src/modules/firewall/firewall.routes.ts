@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
   UFW_DIRECTIONS,
@@ -7,8 +7,10 @@ import {
   UFW_PROTOCOLS,
   UFW_RULE_ACTIONS,
 } from '@server-manager/shared';
+import { UnauthorizedError } from '../../lib/errors.js';
 import { parseInput } from '../../lib/http.js';
 import { requireAuth } from '../auth/auth.service.js';
+import { FirewallTwoFactorService } from './firewall-2fa.service.js';
 import { getFirewallStatus, runFirewallAction } from './ufw-client.js';
 
 const ruleSchema = z
@@ -39,11 +41,88 @@ const ruleNumberParamsSchema = z.object({
   number: z.coerce.number().int().min(1).max(10_000),
 });
 
+const verifyCodeSchema = z
+  .object({
+    code: z.string().trim().regex(/^\d{6}$/, 'Enter a 6-digit numeric code'),
+  })
+  .strict();
+
+function readFirewallToken(request: FastifyRequest): string | undefined {
+  const header = request.headers['x-firewall-token'];
+  return typeof header === 'string' && header.trim() ? header.trim() : undefined;
+}
+
 export async function registerFirewallRoutes(app: FastifyInstance): Promise<void> {
+  const twoFactor = new FirewallTwoFactorService();
+
+  const requireFirewall2FA = async (request: FastifyRequest): Promise<void> => {
+    await requireAuth(request);
+    const sessionId = request.user?.sessionId ?? '';
+    const token = readFirewallToken(request);
+    if (!twoFactor.verifyToken(sessionId, token)) {
+      throw new UnauthorizedError('Email 2FA verification required for Firewall access');
+    }
+  };
+
+  app.get(
+    '/api/firewall/2fa/status',
+    {
+      preHandler: requireAuth,
+      config: { rateLimit: { max: 120, timeWindow: '1 minute' } },
+    },
+    async (request) => {
+      const settings = app.settingsService.get();
+      return twoFactor.getStatus(
+        request.user?.sessionId ?? '',
+        settings.firewallTwoFactorEmail,
+        readFirewallToken(request),
+      );
+    },
+  );
+
+  app.post(
+    '/api/firewall/2fa/send',
+    {
+      preHandler: requireAuth,
+      config: { rateLimit: { max: 5, timeWindow: '1 minute' } },
+    },
+    async (request) => {
+      const settings = app.settingsService.get();
+      return twoFactor.sendCode(
+        request.user?.sessionId ?? '',
+        settings.firewallTwoFactorEmail,
+      );
+    },
+  );
+
+  app.post(
+    '/api/firewall/2fa/verify',
+    {
+      preHandler: requireAuth,
+      config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
+    },
+    async (request) => {
+      const { code } = parseInput(verifyCodeSchema, request.body, 'Verification code');
+      return twoFactor.verifyCode(request.user?.sessionId ?? '', code);
+    },
+  );
+
+  app.post(
+    '/api/firewall/2fa/lock',
+    {
+      preHandler: requireAuth,
+      config: { rateLimit: { max: 30, timeWindow: '1 minute' } },
+    },
+    async (request) => {
+      twoFactor.revokeToken(request.user?.sessionId ?? '', readFirewallToken(request));
+      return { ok: true };
+    },
+  );
+
   app.get(
     '/api/firewall/status',
     {
-      preHandler: requireAuth,
+      preHandler: requireFirewall2FA,
       config: { rateLimit: { max: 120, timeWindow: '1 minute' } },
     },
     async () => getFirewallStatus(),
@@ -52,7 +131,7 @@ export async function registerFirewallRoutes(app: FastifyInstance): Promise<void
   app.post(
     '/api/firewall/enable',
     {
-      preHandler: requireAuth,
+      preHandler: requireFirewall2FA,
       config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
     },
     async () => runFirewallAction({ action: 'enable' }),
@@ -61,7 +140,7 @@ export async function registerFirewallRoutes(app: FastifyInstance): Promise<void
   app.post(
     '/api/firewall/reload',
     {
-      preHandler: requireAuth,
+      preHandler: requireFirewall2FA,
       config: { rateLimit: { max: 30, timeWindow: '1 minute' } },
     },
     async () => runFirewallAction({ action: 'reload' }),
@@ -70,7 +149,7 @@ export async function registerFirewallRoutes(app: FastifyInstance): Promise<void
   app.patch(
     '/api/firewall/defaults',
     {
-      preHandler: requireAuth,
+      preHandler: requireFirewall2FA,
       config: { rateLimit: { max: 30, timeWindow: '1 minute' } },
     },
     async (request) => {
@@ -82,7 +161,7 @@ export async function registerFirewallRoutes(app: FastifyInstance): Promise<void
   app.post(
     '/api/firewall/rules',
     {
-      preHandler: requireAuth,
+      preHandler: requireFirewall2FA,
       config: { rateLimit: { max: 60, timeWindow: '1 minute' } },
     },
     async (request) => {
@@ -94,7 +173,7 @@ export async function registerFirewallRoutes(app: FastifyInstance): Promise<void
   app.delete(
     '/api/firewall/rules/:number',
     {
-      preHandler: requireAuth,
+      preHandler: requireFirewall2FA,
       config: { rateLimit: { max: 60, timeWindow: '1 minute' } },
     },
     async (request) => {

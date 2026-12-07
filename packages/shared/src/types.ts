@@ -414,6 +414,7 @@ export interface ManagerSettings {
   metricsRetentionHours: number;
   autoRestartEnabled: boolean;
   defaultStopTimeoutMs: number;
+  firewallTwoFactorEmail: string;
 }
 
 export interface MaintenanceRunResult {
@@ -648,3 +649,24 @@ export type UfwBridgeRequest = { id: string } & UfwBridgeAction;
 export type UfwBridgeResponse =
   | { id: string; ok: true; data: UfwStatusData }
   | { id: string; ok: false; error: { code: string; message: string; statusCode?: number } };
+
+export interface FirewallTwoFactorStatusResponse {
+  configuredEmail: string | null;
+  smtpConfigured: boolean;
+  unlocked: boolean;
+  unlockExpiresAt: string | null;
+  challengePending: boolean;
+  challengeExpiresAt: string | null;
+  resendAvailableAt: string | null;
+}
+
+export interface FirewallTwoFactorSendResponse {
+  maskedEmail: string;
+  expiresAt: string;
+  resendAvailableAt: string;
+}
+
+export interface FirewallTwoFactorVerifyResponse {
+  token: string;
+  expiresAt: string;
+}
