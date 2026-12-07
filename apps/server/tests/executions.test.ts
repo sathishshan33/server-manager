@@ -94,7 +94,9 @@ describe('project executions', () => {
     expect(resolved).toBe(await realpath(path.join(project, 'packages', 'api')));
 
     await expect(resolveExecutionCwd(project, '../outside')).rejects.toThrow(/leave/i);
-    await expect(resolveExecutionCwd(project, 'missing')).rejects.toThrow(/does not exist/i);
+    await expect(resolveExecutionCwd(project, 'missing')).resolves.toBe(
+      path.join(project, 'missing'),
+    );
   });
 
   it('returns the configured runner and fails when it is missing', () => {

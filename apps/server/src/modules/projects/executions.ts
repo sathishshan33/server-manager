@@ -1,4 +1,4 @@
-import { realpath, stat } from 'node:fs/promises';
+import { realpath } from 'node:fs/promises';
 import path from 'node:path';
 import type { ProjectExecution, ProjectExecutionInput } from '@server-manager/shared';
 import { assertValidCommand } from '../../lib/command.js';
@@ -41,18 +41,12 @@ export async function resolveExecutionCwd(
   if (!realBase) {
     throw new ValidationError('The project directory does not exist yet. Deploy it first.');
   }
+
+  // The directory may be created by an earlier execution during this deploy, so
+  // missing subdirectories are not rejected here. Spawn reports the failure in
+  // the deployment/process logs.
   const realTarget = await realpath(target).catch(() => null);
-  if (!realTarget) {
-    throw new ValidationError(
-      `Execution working directory does not exist: ${workingDirectory || '.'}`,
-    );
-  }
-  const info = await stat(realTarget).catch(() => null);
-  if (!info?.isDirectory()) {
-    throw new ValidationError(
-      `Execution working directory is not a directory: ${workingDirectory || '.'}`,
-    );
-  }
+  if (!realTarget) return target;
   if (realTarget !== realBase && !isPathInside(realTarget, realBase)) {
     throw new ValidationError('Execution working directory resolves outside the project directory');
   }
