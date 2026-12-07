@@ -2,7 +2,7 @@
   "name": "server-manager",
   "version": "0.1.0",
   "private": true,
-  "description": "Server-manager — Git deployment, process supervision, live logs, and recovery for one Linux box.",
+  "description": "Server-manager — Self-hosted Linux server control plane for deployments, process supervision, monitoring, uptime, logs, and UFW firewall.",
   "workspaces": [
     "apps/*",
     "packages/*"

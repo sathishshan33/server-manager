@@ -25,7 +25,7 @@ export function Brand({ compact = false }: { compact?: boolean }) {
         <div className="leading-none">
           <div className="text-[15px] font-semibold tracking-[-0.02em] text-ink">Server-manager</div>
           <div className="mt-1 text-[9px] uppercase tracking-[0.16em] text-subtle">
-            Service manager
+            Linux Control Plane
           </div>
         </div>
       ) : null}
