@@ -11,6 +11,7 @@ import {
 import { ProjectActions } from '@/components/projects/project-actions';
 import { ProjectConfigurationTab } from '@/components/projects/project-configuration-tab';
 import { ProjectDeploymentsTab } from '@/components/projects/project-deployments-tab';
+import { ProjectEnvTab } from '@/components/projects/project-env-tab';
 import { ProjectMonitoringTab } from '@/components/projects/project-monitoring-tab';
 import { ProjectOverviewTab } from '@/components/projects/project-overview-tab';
 import { ProjectReadmeTab } from '@/components/projects/project-readme-tab';
@@ -33,6 +34,7 @@ import { relativeTime, repositoryLabel } from '@/lib/utils';
 const TABS = [
   { value: 'overview', label: 'Overview' },
   { value: 'readme', label: 'README' },
+  { value: 'env', label: '.env' },
   { value: 'deployments', label: 'Deployments' },
   { value: 'logs', label: 'Logs' },
   { value: 'configuration', label: 'Configuration' },
@@ -174,6 +176,9 @@ export function ProjectDetailPage() {
         </TabsContent>
         <TabsContent value="readme">
           <ProjectReadmeTab project={data} />
+        </TabsContent>
+        <TabsContent value="env">
+          <ProjectEnvTab project={data} />
         </TabsContent>
         <TabsContent value="deployments">
           <ProjectDeploymentsTab project={data} />

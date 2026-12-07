@@ -277,6 +277,45 @@ Reads the first `README` file found at the project root (`README.md`, `.markdown
 `content` is capped at 512 KB (`truncated` is true when the file is larger). Missing or unreadable
 files return `exists: false`; symlinks and directories are ignored.
 
+### Project `.env` editor
+
+The project root `.env` file is protected separately from the normal session. Reads and writes
+require a short-lived, project-scoped unlock token issued by re-entering the admin password. Tokens
+expire after five minutes, are bound to the current auth session, and can be revoked on demand.
+
+#### `POST /api/projects/:id/env/unlock`
+
+```json
+{ "password": "…" }
+```
+
+Returns `{ "token": "…", "expiresAt": "…" }`. Rate limited to five attempts per minute. Invalid
+passwords return `401`.
+
+#### `POST /api/projects/:id/env/lock`
+
+Revokes the token supplied in the `X-Project-Env-Token` header. Returns `{ "ok": true }`.
+
+#### `GET /api/projects/:id/env`
+
+Requires `X-Project-Env-Token`. Returns:
+
+```json
+{
+  "exists": true,
+  "content": "API_KEY=…\n",
+  "modifiedAt": "2026-01-01T00:00:00.000Z"
+}
+```
+
+The file is capped at 256 KiB, must be a regular file (symlinks are rejected), and is written with
+mode `0600`. Responses are sent with `Cache-Control: no-store`.
+
+#### `PUT /api/projects/:id/env`
+
+Requires `X-Project-Env-Token`. Body: `{ "content": "…" }`. Creates the file when missing and returns
+the same shape as `GET`.
+
 ### `PATCH /api/projects/:id`
 
 Any subset of the create fields except `sourceType`, which is fixed at creation. Environment values

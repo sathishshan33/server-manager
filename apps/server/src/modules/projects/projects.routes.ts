@@ -1,11 +1,12 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { ProjectUpdateInput } from '@server-manager/shared';
 import { parseInput, parseLogTypes } from '../../lib/http.js';
-import { NotFoundError } from '../../lib/errors.js';
+import { NotFoundError, UnauthorizedError } from '../../lib/errors.js';
 import { toDeploymentDto } from '../../lib/format.js';
 import { exportProjectLogs, queryProjectLogs } from '../logs/log-files.js';
 import { listDirectories } from './directories.js';
+import { readProjectEnv, writeProjectEnv } from './project-env.js';
 import { getDeployment, listDeployments } from '../deployments/deployments.repository.js';
 import { listSessions } from '../processes/sessions.repository.js';
 import { getProjectSamples } from '../monitoring/metrics.repository.js';
@@ -97,6 +98,18 @@ const directoryQuerySchema = z.object({
   scope: z.enum(['git', 'local']).default('git'),
 });
 
+const envUnlockSchema = z
+  .object({
+    password: z.string().min(1).max(512),
+  })
+  .strict();
+
+const envWriteSchema = z
+  .object({
+    content: z.string().max(256 * 1024),
+  })
+  .strict();
+
 export async function registerProjectRoutes(app: FastifyInstance): Promise<void> {
   const guard = { preHandler: requireAuth };
   const downloadGuard = {
@@ -136,6 +149,54 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
   app.get('/api/projects/:id/readme', guard, async (request) => {
     const { id } = request.params as { id: string };
     return service.readReadme(id);
+  });
+
+  app.post(
+    '/api/projects/:id/env/unlock',
+    {
+      preHandler: requireAuth,
+      config: { rateLimit: { max: 5, timeWindow: '1 minute' } },
+    },
+    async (request, reply) => {
+      const { id } = request.params as { id: string };
+      await service.get(id);
+      const input = parseInput(envUnlockSchema, request.body, 'Unlock request');
+      const valid = await app.authService.verifyPassword(input.password);
+      if (!valid) {
+        request.log.warn({ projectId: id, ip: request.ip }, 'failed project env unlock');
+        throw new UnauthorizedError('Invalid password');
+      }
+      const user = request.user;
+      if (!user) throw new UnauthorizedError();
+      reply.header('Cache-Control', 'no-store');
+      return app.authService.issueEnvToken(id, user.sessionId);
+    },
+  );
+
+  app.post('/api/projects/:id/env/lock', guard, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    await service.get(id);
+    const token = envToken(request);
+    if (token) app.authService.revokeEnvToken(token);
+    reply.header('Cache-Control', 'no-store');
+    return { ok: true };
+  });
+
+  app.get('/api/projects/:id/env', guard, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const project = await service.getRow(id);
+    requireEnvAccess(app, request, id);
+    reply.header('Cache-Control', 'no-store');
+    return readProjectEnv(project.installDirectory);
+  });
+
+  app.put('/api/projects/:id/env', guard, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const project = await service.getRow(id);
+    requireEnvAccess(app, request, id);
+    const input = parseInput(envWriteSchema, request.body, 'Environment file');
+    reply.header('Cache-Control', 'no-store');
+    return writeProjectEnv(project.installDirectory, input.content);
   });
 
   app.patch('/api/projects/:id', guard, async (request) => {
@@ -274,4 +335,23 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
     const project = await service.get(id);
     return app.gitManager.listBranches(project.installDirectory);
   });
+}
+
+function envToken(request: FastifyRequest): string {
+  const value = request.headers['x-project-env-token'];
+  return typeof value === 'string' ? value : '';
+}
+
+function requireEnvAccess(
+  app: FastifyInstance,
+  request: FastifyRequest,
+  projectId: string,
+): void {
+  const token = envToken(request);
+  if (
+    !token ||
+    !app.authService.verifyEnvToken(projectId, request.user?.sessionId ?? '', token)
+  ) {
+    throw new UnauthorizedError('Unlock the .env editor again');
+  }
 }

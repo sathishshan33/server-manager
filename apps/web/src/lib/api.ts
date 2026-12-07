@@ -11,6 +11,8 @@ import type {
   ProjectCreateInput,
   ProjectDto,
   ProjectMetricsResponse,
+  ProjectEnvResponse,
+  ProjectEnvUnlockResponse,
   ProjectReadmeResponse,
   ProjectReorderInput,
   ProjectUpdateInput,
@@ -143,6 +145,29 @@ export const api = {
     deployments: (id: string) =>
       request<DeploymentDto[]>(`/api/projects/${id}/deployments`),
     readme: (id: string) => request<ProjectReadmeResponse>(`/api/projects/${id}/readme`),
+    env: {
+      unlock: (id: string, password: string) =>
+        request<ProjectEnvUnlockResponse>(`/api/projects/${id}/env/unlock`, {
+          method: 'POST',
+          body: jsonBody({ password }),
+        }),
+      lock: (id: string, token: string) =>
+        request<{ ok: boolean }>(`/api/projects/${id}/env/lock`, {
+          method: 'POST',
+          body: jsonBody({}),
+          headers: { 'x-project-env-token': token },
+        }),
+      read: (id: string, token: string) =>
+        request<ProjectEnvResponse>(`/api/projects/${id}/env`, {
+          headers: { 'x-project-env-token': token },
+        }),
+      write: (id: string, token: string, content: string) =>
+        request<ProjectEnvResponse>(`/api/projects/${id}/env`, {
+          method: 'PUT',
+          body: jsonBody({ content }),
+          headers: { 'x-project-env-token': token },
+        }),
+    },
     deployment: (id: string, deploymentId: string) =>
       request<DeploymentDto>(`/api/projects/${id}/deployments/${deploymentId}`),
     logs: (id: string, params: Record<string, string | number | undefined> = {}) => {

@@ -346,6 +346,17 @@ export interface DirectorySuggestion {
   path: string;
 }
 
+export interface ProjectEnvResponse {
+  exists: boolean;
+  content: string;
+  modifiedAt: string | null;
+}
+
+export interface ProjectEnvUnlockResponse {
+  token: string;
+  expiresAt: string;
+}
+
 export interface DatabaseDumpDto {
   id: string;
   fileName: string;

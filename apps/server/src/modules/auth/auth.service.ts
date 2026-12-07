@@ -1,5 +1,6 @@
 import bcrypt from 'bcryptjs';
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { ProjectEnvUnlockResponse } from '@server-manager/shared';
 import { config } from '../../config.js';
 import { hashToken, newSessionToken } from '../../lib/crypto.js';
 import { UnauthorizedError } from '../../lib/errors.js';
@@ -15,9 +16,14 @@ import {
 
 export const SESSION_COOKIE = 'server-manager_session';
 const TOUCH_INTERVAL_MS = 5 * 60 * 1000;
+const ENV_TOKEN_TTL_MS = 5 * 60 * 1000;
 
 export class AuthService {
   private cleanupTimer: NodeJS.Timeout | null = null;
+  private envTokens = new Map<
+    string,
+    { projectId: string; sessionId: string; expiresAt: number }
+  >();
 
   async authenticate(username: string, password: string): Promise<string> {
     const usernameMatches = username === config.adminUsername;
@@ -35,6 +41,40 @@ export class AuthService {
       expiresAt,
     });
     return token;
+  }
+
+  async verifyPassword(password: string): Promise<boolean> {
+    return bcrypt.compare(password, config.adminPasswordHash);
+  }
+
+  issueEnvToken(projectId: string, sessionId: string): ProjectEnvUnlockResponse {
+    this.pruneEnvTokens();
+    const token = newSessionToken();
+    const expiresAt = Date.now() + ENV_TOKEN_TTL_MS;
+    this.envTokens.set(hashToken(token), { projectId, sessionId, expiresAt });
+    return { token, expiresAt: new Date(expiresAt).toISOString() };
+  }
+
+  verifyEnvToken(projectId: string, sessionId: string, token: string): boolean {
+    const key = hashToken(token);
+    const entry = this.envTokens.get(key);
+    if (!entry) return false;
+    if (entry.expiresAt <= Date.now()) {
+      this.envTokens.delete(key);
+      return false;
+    }
+    return entry.projectId === projectId && entry.sessionId === sessionId;
+  }
+
+  revokeEnvToken(token: string): void {
+    this.envTokens.delete(hashToken(token));
+  }
+
+  private pruneEnvTokens(): void {
+    const now = Date.now();
+    for (const [key, entry] of this.envTokens) {
+      if (entry.expiresAt <= now) this.envTokens.delete(key);
+    }
   }
 
   setSessionCookie(reply: FastifyReply, token: string): void {
@@ -95,6 +135,7 @@ export class AuthService {
 
   stopCleanup(): void {
     if (this.cleanupTimer) clearInterval(this.cleanupTimer);
+    this.envTokens.clear();
   }
 
   async requireUser(request: FastifyRequest): Promise<AuthenticatedUser> {
