@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import type { ProjectDto } from '@server-manager/shared';
 import { DeploymentsPanel } from '@/components/deployments/deployments-panel';
+import { LogsPanel } from '@/components/logs/logs-panel';
 import { PageHeader } from '@/components/layout/page-header';
 import { AddProjectDialog } from '@/components/projects/project-form';
 import { ProjectActions } from '@/components/projects/project-actions';
@@ -49,7 +50,8 @@ export function ProjectsPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedTab = searchParams.get('tab');
-  const activeTab = requestedTab === 'deployments' ? 'deployments' : 'projects';
+  const activeTab =
+    requestedTab === 'deployments' || requestedTab === 'logs' ? requestedTab : 'projects';
 
   const setActiveTab = React.useCallback(
     (value: string) => {
@@ -58,6 +60,9 @@ export function ProjectsPage() {
         next.delete('tab');
       } else {
         next.set('tab', value);
+      }
+      if (value !== 'logs') {
+        next.delete('project');
       }
       setSearchParams(next, { replace: true });
     },
@@ -155,6 +160,7 @@ export function ProjectsPage() {
         <TabsList>
           <TabsTrigger value="projects">Projects</TabsTrigger>
           <TabsTrigger value="deployments">Deployments</TabsTrigger>
+          <TabsTrigger value="logs">Logs</TabsTrigger>
         </TabsList>
 
         <TabsContent value="projects">
@@ -307,6 +313,10 @@ export function ProjectsPage() {
 
         <TabsContent value="deployments">
           <DeploymentsPanel />
+        </TabsContent>
+
+        <TabsContent value="logs">
+          <LogsPanel />
         </TabsContent>
       </Tabs>
     </div>

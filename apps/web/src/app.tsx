@@ -18,7 +18,6 @@ import { LoginPage } from '@/pages/login-page';
 import { OverviewPage } from '@/pages/overview-page';
 import { ProjectsPage } from '@/pages/projects-page';
 import { ProjectDetailPage } from '@/pages/project-detail-page';
-import { LogsPage } from '@/pages/logs-page';
 import { SettingsPage } from '@/pages/settings-page';
 import { UptimePage } from '@/pages/uptime-page';
 import { SystemMonitorPage } from '@/pages/system-monitor-page';
@@ -109,7 +108,10 @@ export function App() {
                     path="deployments"
                     element={<Navigate to="/projects?tab=deployments" replace />}
                   />
-                  <Route path="logs" element={<LogsPage />} />
+                  <Route
+                    path="logs"
+                    element={<Navigate to="/projects?tab=logs" replace />}
+                  />
                   <Route path="settings" element={<SettingsPage />} />
                   <Route path="*" element={<Navigate to="/" replace />} />
                 </Route>
