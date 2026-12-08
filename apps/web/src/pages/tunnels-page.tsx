@@ -67,23 +67,17 @@ export function TunnelsPage() {
   const data = tunnelQuery.data;
   const configured = data?.configured ?? false;
 
-  // Add endpoint form
-  const [hostname, setHostname] = React.useState('');
-  const [path, setPath] = React.useState('');
-  const [service, setService] = React.useState('');
-  const [httpHostHeader, setHttpHostHeader] = React.useState('');
-  const [noTlsVerify, setNoTlsVerify] = React.useState(false);
-  const [syncDns, setSyncDns] = React.useState(true);
   const [search, setSearch] = React.useState('');
 
-  // Edit dialog state
+  // Shared Add / Edit dialog state
+  const [modalOpen, setModalOpen] = React.useState(false);
   const [editingRule, setEditingRule] = React.useState<CloudflareIngressRule | null>(null);
-  const [editHostname, setEditHostname] = React.useState('');
-  const [editPath, setEditPath] = React.useState('');
-  const [editService, setEditService] = React.useState('');
-  const [editHostHeader, setEditHostHeader] = React.useState('');
-  const [editNoTlsVerify, setEditNoTlsVerify] = React.useState(false);
-  const [editSyncDns, setEditSyncDns] = React.useState(false);
+  const [formHostname, setFormHostname] = React.useState('');
+  const [formPath, setFormPath] = React.useState('');
+  const [formService, setFormService] = React.useState('');
+  const [formHostHeader, setFormHostHeader] = React.useState('');
+  const [formNoTlsVerify, setFormNoTlsVerify] = React.useState(false);
+  const [formSyncDns, setFormSyncDns] = React.useState(true);
 
   // Delete dialog state
   const [deleteTarget, setDeleteTarget] = React.useState<CloudflareIngressRule | null>(null);
@@ -109,48 +103,45 @@ export function TunnelsPage() {
   const anyMutating =
     addMutation.isPending || updateMutation.isPending || deleteMutation.isPending;
 
-  const handleAdd = async (e: React.FormEvent) => {
+  const openAddModal = () => {
+    setEditingRule(null);
+    setFormHostname('');
+    setFormPath('');
+    setFormService('');
+    setFormHostHeader('');
+    setFormNoTlsVerify(false);
+    setFormSyncDns(true);
+    setModalOpen(true);
+  };
+
+  const openEditModal = (rule: CloudflareIngressRule) => {
+    setEditingRule(rule);
+    setFormHostname(rule.hostname);
+    setFormPath(rule.path ?? '');
+    setFormService(rule.service);
+    setFormHostHeader(rule.httpHostHeader ?? '');
+    setFormNoTlsVerify(rule.noTlsVerify);
+    setFormSyncDns(false);
+    setModalOpen(true);
+  };
+
+  const handleSubmitModal = async (e: React.FormEvent) => {
     e.preventDefault();
     const payload: CloudflareIngressInput = {
-      hostname: hostname.trim(),
-      path: path.trim() || undefined,
-      service: service.trim(),
-      noTlsVerify,
-      httpHostHeader: httpHostHeader.trim() || undefined,
-      syncDns,
+      hostname: formHostname.trim(),
+      path: formPath.trim() || undefined,
+      service: formService.trim(),
+      noTlsVerify: formNoTlsVerify,
+      httpHostHeader: formHostHeader.trim() || undefined,
+      syncDns: formSyncDns,
     };
-    await addMutation.mutateAsync(payload);
-    setHostname('');
-    setPath('');
-    setService('');
-    setHttpHostHeader('');
-    setNoTlsVerify(false);
-  };
 
-  const openEdit = (rule: CloudflareIngressRule) => {
-    setEditingRule(rule);
-    setEditHostname(rule.hostname);
-    setEditPath(rule.path ?? '');
-    setEditService(rule.service);
-    setEditHostHeader(rule.httpHostHeader ?? '');
-    setEditNoTlsVerify(rule.noTlsVerify);
-    setEditSyncDns(false);
-  };
-
-  const handleUpdate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingRule) return;
-    await updateMutation.mutateAsync({
-      index: editingRule.index,
-      payload: {
-        hostname: editHostname.trim(),
-        path: editPath.trim() || undefined,
-        service: editService.trim(),
-        noTlsVerify: editNoTlsVerify,
-        httpHostHeader: editHostHeader.trim() || undefined,
-        syncDns: editSyncDns,
-      },
-    });
+    if (editingRule) {
+      await updateMutation.mutateAsync({ index: editingRule.index, payload });
+    } else {
+      await addMutation.mutateAsync(payload);
+    }
+    setModalOpen(false);
     setEditingRule(null);
   };
 
@@ -161,17 +152,25 @@ export function TunnelsPage() {
         title="Cloudflare Tunnel"
         description="Manage Zero Trust remotely-managed tunnel endpoints and public hostnames."
         actions={
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => tunnelQuery.refetch()}
-            disabled={tunnelQuery.isFetching}
-          >
-            <RefreshCw
-              className={cn('mr-1.5 h-3.5 w-3.5', tunnelQuery.isFetching && 'animate-spin')}
-            />
-            Refresh
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => tunnelQuery.refetch()}
+              disabled={tunnelQuery.isFetching}
+            >
+              <RefreshCw
+                className={cn('mr-1.5 h-3.5 w-3.5', tunnelQuery.isFetching && 'animate-spin')}
+              />
+              Refresh
+            </Button>
+            {configured ? (
+              <Button size="sm" onClick={openAddModal} disabled={anyMutating}>
+                <Plus className="mr-1.5 h-3.5 w-3.5" />
+                Add Endpoint
+              </Button>
+            ) : null}
+          </div>
         }
       />
 
@@ -264,108 +263,6 @@ export function TunnelsPage() {
             </Card>
           </div>
 
-          {/* Add endpoint */}
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="flex items-center gap-2 text-sm">
-                <Plus className="h-4 w-4 text-accent" />
-                Add Public Endpoint
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <form onSubmit={handleAdd} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="space-y-1.5">
-                  <Label className="text-xs">Public Hostname</Label>
-                  <Input
-                    required
-                    value={hostname}
-                    onChange={(e) => setHostname(e.target.value)}
-                    placeholder="app.example.com"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label className="text-xs">Path (optional)</Label>
-                  <Input
-                    value={path}
-                    onChange={(e) => setPath(e.target.value)}
-                    placeholder="/api"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label className="text-xs">Origin Service URL</Label>
-                  <Input
-                    required
-                    value={service}
-                    onChange={(e) => setService(e.target.value)}
-                    placeholder="http://127.0.0.1:3000"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label className="text-xs">Quick-fill from Project</Label>
-                  <Select
-                    value=""
-                    onValueChange={(port) => {
-                      if (port) setService(`http://127.0.0.1:${port}`);
-                    }}
-                    disabled={projectsWithPorts.length === 0}
-                  >
-                    <SelectTrigger>
-                      <SelectValue
-                        placeholder={
-                          projectsWithPorts.length > 0 ? 'Pick project port' : 'No project ports'
-                        }
-                      />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {projectsWithPorts.map((p) => (
-                        <SelectItem key={p.id} value={String(p.port)}>
-                          {p.name} (:{p.port})
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label className="text-xs">HTTP Host Header (optional)</Label>
-                  <Input
-                    value={httpHostHeader}
-                    onChange={(e) => setHttpHostHeader(e.target.value)}
-                    placeholder="localhost"
-                  />
-                </div>
-
-                <div className="flex items-center gap-2.5 pt-6">
-                  <Switch
-                    id="add-no-tls"
-                    checked={noTlsVerify}
-                    onCheckedChange={setNoTlsVerify}
-                  />
-                  <Label htmlFor="add-no-tls" className="text-xs text-muted">
-                    No TLS Verify
-                  </Label>
-                </div>
-
-                <div className="flex items-center gap-2.5 pt-6">
-                  <Switch id="add-sync-dns" checked={syncDns} onCheckedChange={setSyncDns} />
-                  <Label htmlFor="add-sync-dns" className="text-xs text-muted">
-                    Auto-create DNS CNAME
-                  </Label>
-                </div>
-
-                <div className="flex items-end">
-                  <Button type="submit" className="w-full" disabled={anyMutating}>
-                    <Plus className="mr-1.5 h-3.5 w-3.5" />
-                    Add Endpoint
-                  </Button>
-                </div>
-              </form>
-            </CardContent>
-          </Card>
-
           {/* Endpoints table */}
           <Card>
             <CardHeader className="pb-3">
@@ -403,7 +300,10 @@ export function TunnelsPage() {
                     </thead>
                     <tbody className="divide-y divide-line/60">
                       {filteredRules.map((rule) => (
-                        <tr key={`${rule.index}-${rule.hostname}-${rule.path ?? ''}`} className="hover:bg-white/[0.02]">
+                        <tr
+                          key={`${rule.index}-${rule.hostname}-${rule.path ?? ''}`}
+                          className="hover:bg-white/[0.02]"
+                        >
                           <td className="py-2.5 pr-3 font-mono text-ink">
                             <a
                               href={`https://${rule.hostname.replace(/^\*\./, '')}${rule.path ?? ''}`}
@@ -431,7 +331,7 @@ export function TunnelsPage() {
                                 variant="ghost"
                                 size="icon"
                                 className="h-7 w-7 text-subtle hover:text-ink"
-                                onClick={() => openEdit(rule)}
+                                onClick={() => openEditModal(rule)}
                                 disabled={anyMutating}
                                 title="Edit endpoint"
                               >
@@ -463,76 +363,133 @@ export function TunnelsPage() {
         </>
       ) : null}
 
-      {/* Edit endpoint dialog */}
+      {/* Add / Edit endpoint dialog */}
       <Dialog
-        open={editingRule !== null}
+        open={modalOpen}
         onOpenChange={(open) => {
+          setModalOpen(open);
           if (!open) setEditingRule(null);
         }}
       >
-        <DialogContent>
+        <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>Edit Tunnel Endpoint</DialogTitle>
+            <DialogTitle>{editingRule ? 'Edit Tunnel Endpoint' : 'Add Public Endpoint'}</DialogTitle>
             <DialogDescription>
-              Updates the Cloudflare Zero Trust tunnel ingress rule immediately.
+              {editingRule
+                ? 'Updates the Cloudflare Zero Trust tunnel ingress rule immediately.'
+                : 'Exposes a local service through your Cloudflare Zero Trust tunnel.'}
             </DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleUpdate} className="space-y-4">
-            <div className="space-y-1.5">
-              <Label className="text-xs">Public Hostname</Label>
-              <Input
-                required
-                value={editHostname}
-                onChange={(e) => setEditHostname(e.target.value)}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs">Path (optional)</Label>
-              <Input value={editPath} onChange={(e) => setEditPath(e.target.value)} />
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs">Origin Service URL</Label>
-              <Input
-                required
-                value={editService}
-                onChange={(e) => setEditService(e.target.value)}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs">HTTP Host Header (optional)</Label>
-              <Input
-                value={editHostHeader}
-                onChange={(e) => setEditHostHeader(e.target.value)}
-              />
-            </div>
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Switch
-                  id="edit-no-tls"
-                  checked={editNoTlsVerify}
-                  onCheckedChange={setEditNoTlsVerify}
-                />
-                <Label htmlFor="edit-no-tls" className="text-xs text-muted">
-                  No TLS Verify
-                </Label>
+          <form onSubmit={handleSubmitModal}>
+            <div className="space-y-4 px-5 py-4">
+              <div className="grid gap-4 sm:grid-cols-3">
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label htmlFor="cf-hostname" className="text-xs">
+                    Public Hostname
+                  </Label>
+                  <Input
+                    id="cf-hostname"
+                    required
+                    value={formHostname}
+                    onChange={(e) => setFormHostname(e.target.value)}
+                    placeholder="app.example.com"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="cf-path" className="text-xs">
+                    Path (optional)
+                  </Label>
+                  <Input
+                    id="cf-path"
+                    value={formPath}
+                    onChange={(e) => setFormPath(e.target.value)}
+                    placeholder="/api"
+                  />
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <Switch
-                  id="edit-sync-dns"
-                  checked={editSyncDns}
-                  onCheckedChange={setEditSyncDns}
-                />
-                <Label htmlFor="edit-sync-dns" className="text-xs text-muted">
-                  Sync DNS CNAME
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="cf-service" className="text-xs">
+                    Origin Service URL
+                  </Label>
+                  <Input
+                    id="cf-service"
+                    required
+                    value={formService}
+                    onChange={(e) => setFormService(e.target.value)}
+                    placeholder="http://127.0.0.1:3000"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Quick-fill from Project</Label>
+                  <Select
+                    value=""
+                    onValueChange={(port) => {
+                      if (port) setFormService(`http://127.0.0.1:${port}`);
+                    }}
+                    disabled={projectsWithPorts.length === 0}
+                  >
+                    <SelectTrigger>
+                      <SelectValue
+                        placeholder={
+                          projectsWithPorts.length > 0 ? 'Pick project port' : 'No project ports'
+                        }
+                      />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {projectsWithPorts.map((p) => (
+                        <SelectItem key={p.id} value={String(p.port)}>
+                          {p.name} (:{p.port})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="cf-host-header" className="text-xs">
+                  HTTP Host Header (optional)
                 </Label>
+                <Input
+                  id="cf-host-header"
+                  value={formHostHeader}
+                  onChange={(e) => setFormHostHeader(e.target.value)}
+                  placeholder="localhost"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-md border border-line bg-[#0a0c0f] px-3.5 py-2.5">
+                <div className="flex items-center gap-2.5">
+                  <Switch
+                    id="cf-no-tls"
+                    checked={formNoTlsVerify}
+                    onCheckedChange={setFormNoTlsVerify}
+                  />
+                  <Label htmlFor="cf-no-tls" className="text-xs text-muted">
+                    No TLS Verify
+                  </Label>
+                </div>
+                <div className="flex items-center gap-2.5">
+                  <Switch
+                    id="cf-sync-dns"
+                    checked={formSyncDns}
+                    onCheckedChange={setFormSyncDns}
+                  />
+                  <Label htmlFor="cf-sync-dns" className="text-xs text-muted">
+                    {editingRule ? 'Sync DNS CNAME' : 'Auto-create DNS CNAME'}
+                  </Label>
+                </div>
               </div>
             </div>
+
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setEditingRule(null)}>
+              <Button type="button" variant="outline" onClick={() => setModalOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={updateMutation.isPending}>
-                Save Endpoint
+              <Button type="submit" disabled={addMutation.isPending || updateMutation.isPending}>
+                {editingRule ? 'Save Endpoint' : 'Add Endpoint'}
               </Button>
             </DialogFooter>
           </form>
@@ -553,7 +510,7 @@ export function TunnelsPage() {
               This removes the ingress route from your Cloudflare Tunnel immediately.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <div className="flex items-center gap-2.5 py-2">
+          <div className="flex items-center gap-2.5 rounded-md border border-line bg-[#0a0c0f] px-3.5 py-2.5">
             <Switch id="delete-dns" checked={deleteDns} onCheckedChange={setDeleteDns} />
             <Label htmlFor="delete-dns" className="text-xs text-muted">
               Also delete matching proxied CNAME DNS record (if unused)
