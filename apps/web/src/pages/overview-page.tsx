@@ -56,7 +56,7 @@ export function OverviewPage() {
   }
 
   const data = overview.data;
-  const { stats, system, daemon, projects } = data;
+  const { stats, system, daemon, firewall, projects } = data;
 
   const statCards = [
     {
@@ -254,6 +254,40 @@ export function OverviewPage() {
               <div className="mt-1.5 grid grid-cols-2 gap-2 font-mono text-[9px] text-subtle">
                 <span className="truncate">{daemon.host}:{daemon.port}</span>
                 <span className="text-right">{daemon.shutdownMode} on stop</span>
+              </div>
+            </div>
+            <div className="rounded-md border border-line/70 bg-[#0a0c0f] px-3 py-2.5">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span
+                    className={cn(
+                      'h-1.5 w-1.5 rounded-full',
+                      firewall.bridgeConnected
+                        ? 'bg-success shadow-[0_0_7px_rgba(94,234,212,0.5)]'
+                        : 'bg-danger',
+                    )}
+                  />
+                  <span className="text-[10.5px] font-medium text-muted">
+                    server-manager-ufw service
+                  </span>
+                </div>
+                <span className="font-mono text-[9px] text-subtle">
+                  {firewall.pid !== null ? `pid ${firewall.pid}` : 'offline'}
+                </span>
+              </div>
+              <div className="mt-2 grid grid-cols-2 gap-2 font-mono text-[9px] text-subtle">
+                <span>
+                  {!firewall.bridgeConnected
+                    ? 'Bridge offline'
+                    : !firewall.ufwInstalled
+                      ? 'UFW not installed'
+                      : firewall.ufwActive
+                        ? 'UFW active'
+                        : 'UFW inactive'}
+                </span>
+                <span className="text-right">
+                  RAM {firewall.memoryBytes !== null ? formatBytes(firewall.memoryBytes) : '-'}
+                </span>
               </div>
             </div>
           </CardContent>

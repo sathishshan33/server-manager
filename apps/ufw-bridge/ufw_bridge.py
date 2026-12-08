@@ -201,6 +201,37 @@ def parse_ufw_numbered_rules(output: str) -> list[dict[str, Any]]:
     return rules
 
 
+def read_process_rss_bytes() -> int | None:
+    try:
+        status_text = Path("/proc/self/status").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    match = re.search(r"^VmRSS:\s*(\d+)\s+kB", status_text, re.IGNORECASE | re.MULTILINE)
+    if not match:
+        return None
+    return int(match.group(1)) * 1024
+
+
+def read_service_status() -> dict[str, Any]:
+    ufw_installed = True
+    ufw_active = False
+    try:
+        out = run_ufw(["status"])
+        status_match = re.search(r"^Status:\s*(active|inactive)", out, re.IGNORECASE | re.MULTILINE)
+        ufw_active = (status_match.group(1).lower() if status_match else "inactive") == "active"
+    except BridgeError as exc:
+        if exc.code == "ufw_not_installed":
+            ufw_installed = False
+        else:
+            raise
+    return {
+        "pid": os.getpid(),
+        "memoryBytes": read_process_rss_bytes(),
+        "ufwInstalled": ufw_installed,
+        "ufwActive": ufw_active,
+    }
+
+
 def read_status() -> dict[str, Any]:
     try:
         verbose = run_ufw(["status", "verbose"])
@@ -340,6 +371,8 @@ def handle_request(req: dict[str, Any]) -> dict[str, Any]:
     with _ufw_lock:
         if action == "status":
             return read_status()
+        if action == "service_status":
+            return read_service_status()
         if action == "enable":
             run_ufw(["--force", "enable"])
             return read_status()

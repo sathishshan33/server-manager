@@ -3,6 +3,7 @@ import { config } from '../../config.js';
 import { listRecentDeployments } from '../deployments/deployments.repository.js';
 import { toDeploymentDto } from '../../lib/format.js';
 import { ProjectsService } from '../projects/projects.service.js';
+import { getFirewallServiceInfo } from '../firewall/ufw-client.js';
 import { ResourceMonitor } from './resource-monitor.js';
 
 export class OverviewService {
@@ -28,9 +29,10 @@ export class OverviewService {
   }
 
   async build(): Promise<OverviewResponse> {
-    const [projects, deploymentRows] = await Promise.all([
+    const [projects, deploymentRows, firewall] = await Promise.all([
       this.projects.list(),
       listRecentDeployments(8),
+      getFirewallServiceInfo(),
     ]);
     const system = this.monitor.getSystem();
     const running = projects.filter(
@@ -63,6 +65,7 @@ export class OverviewService {
       },
       system,
       daemon,
+      firewall,
       projects,
       recentDeployments: deploymentRows.map((row) =>
         toDeploymentDto(row, row.projectName),

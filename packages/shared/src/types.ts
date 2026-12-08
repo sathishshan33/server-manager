@@ -258,10 +258,19 @@ export interface OverviewStats {
   daemonUptimeSeconds: number;
 }
 
+export interface FirewallServiceInfo {
+  bridgeConnected: boolean;
+  ufwInstalled: boolean;
+  ufwActive: boolean;
+  pid: number | null;
+  memoryBytes: number | null;
+}
+
 export interface OverviewResponse {
   stats: OverviewStats;
   system: SystemMetrics;
   daemon: DaemonInfo;
+  firewall: FirewallServiceInfo;
   projects: ProjectDto[];
   recentDeployments: DeploymentDto[];
 }
@@ -637,6 +646,7 @@ export interface UfwDefaultsInput {
 
 export type UfwBridgeAction =
   | { action: 'status' }
+  | { action: 'service_status' }
   | { action: 'enable' }
   | { action: 'reload' }
   | { action: 'set_defaults'; payload: UfwDefaultsInput }
@@ -645,8 +655,15 @@ export type UfwBridgeAction =
 
 export type UfwBridgeRequest = { id: string } & UfwBridgeAction;
 
+export interface UfwBridgeServiceData {
+  pid: number;
+  memoryBytes: number | null;
+  ufwInstalled: boolean;
+  ufwActive: boolean;
+}
+
 export type UfwBridgeResponse =
-  | { id: string; ok: true; data: UfwStatusData }
+  | { id: string; ok: true; data: UfwStatusData | UfwBridgeServiceData }
   | { id: string; ok: false; error: { code: string; message: string; statusCode?: number } };
 
 export interface FirewallTwoFactorStatusResponse {

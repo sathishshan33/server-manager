@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import net from 'node:net';
 import type {
+  FirewallServiceInfo,
   UfwBridgeAction,
   UfwBridgeRequest,
   UfwBridgeResponse,
+  UfwBridgeServiceData,
   UfwStatusData,
   UfwStatusResponse,
 } from '@server-manager/shared';
@@ -19,7 +21,7 @@ export class UfwBridgeUnavailableError extends AppError {
   }
 }
 
-function sendBridgeRequest(action: UfwBridgeAction): Promise<UfwStatusData> {
+function sendBridgeRequest<T = UfwStatusData>(action: UfwBridgeAction): Promise<T> {
   const id = randomUUID();
   const payload: UfwBridgeRequest = { id, ...action };
 
@@ -36,7 +38,7 @@ function sendBridgeRequest(action: UfwBridgeAction): Promise<UfwStatusData> {
       reject(err);
     };
 
-    const finishSuccess = (data: UfwStatusData) => {
+    const finishSuccess = (data: T) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -66,7 +68,7 @@ function sendBridgeRequest(action: UfwBridgeAction): Promise<UfwStatusData> {
           return;
         }
         if (res.ok) {
-          finishSuccess(res.data);
+          finishSuccess(res.data as T);
         } else {
           finishError(
             new AppError(res.error.message, {
@@ -136,7 +138,28 @@ export async function getFirewallStatus(): Promise<UfwStatusResponse> {
   }
 }
 
-export async function runFirewallAction(action: Exclude<UfwBridgeAction, { action: 'status' }>): Promise<UfwStatusResponse> {
+export async function getFirewallServiceInfo(): Promise<FirewallServiceInfo> {
+  try {
+    const data = await sendBridgeRequest<UfwBridgeServiceData>({ action: 'service_status' });
+    return {
+      bridgeConnected: true,
+      ufwInstalled: data.ufwInstalled,
+      ufwActive: data.ufwActive,
+      pid: data.pid,
+      memoryBytes: data.memoryBytes,
+    };
+  } catch {
+    return {
+      bridgeConnected: false,
+      ufwInstalled: false,
+      ufwActive: false,
+      pid: null,
+      memoryBytes: null,
+    };
+  }
+}
+
+export async function runFirewallAction(action: Exclude<UfwBridgeAction, { action: 'status' | 'service_status' }>): Promise<UfwStatusResponse> {
   const data = await sendBridgeRequest(action);
   return {
     ...data,
