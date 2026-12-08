@@ -4,6 +4,7 @@ import {
   Activity,
   Boxes,
   ChevronRight,
+  Cloud,
   Gauge,
   HeartPulse,
   LayoutDashboard,
@@ -35,6 +36,7 @@ const NAV_ITEMS = [
   { to: '/uptime', label: 'Uptime', icon: HeartPulse, end: false },
   { to: '/system', label: 'System Monitor', icon: Gauge, end: false },
   { to: '/firewall', label: 'Firewall', icon: Shield, end: false },
+  { to: '/tunnels', label: 'Tunnels', icon: Cloud, end: false },
   { to: '/projects', label: 'Projects', icon: Boxes, end: false },
   { to: '/settings', label: 'Settings', icon: Settings2, end: false },
 ] as const;
@@ -45,6 +47,7 @@ const TITLES: Array<{ match: RegExp; label: string }> = [
   { match: /^\/uptime/, label: 'Uptime' },
   { match: /^\/system/, label: 'System Monitor' },
   { match: /^\/firewall/, label: 'Firewall' },
+  { match: /^\/tunnels/, label: 'Cloudflare Tunnel' },
   { match: /^\/settings/, label: 'Settings' },
   { match: /^\/$/, label: 'Overview' },
 ];

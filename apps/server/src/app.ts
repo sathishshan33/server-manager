@@ -35,6 +35,7 @@ import { UptimeArchiver } from './modules/uptime/uptime-archive.js';
 import { UptimeMonitor } from './modules/uptime/uptime-monitor.js';
 import { registerUptimeRoutes } from './modules/uptime/uptime.routes.js';
 import { registerFirewallRoutes } from './modules/firewall/firewall.routes.js';
+import { registerTunnelRoutes } from './modules/tunnels/tunnels.routes.js';
 
 const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('subscribe_logs'), projectId: z.string().uuid() }),
@@ -182,6 +183,7 @@ export async function createApplication(): Promise<ServerManagerApplication> {
     await registerSettingsRoutes(instance);
     await registerUptimeRoutes(instance, uptimeMonitor);
     await registerFirewallRoutes(instance);
+    await registerTunnelRoutes(instance);
   });
 
   const pingHandler = async (

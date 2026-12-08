@@ -686,3 +686,41 @@ export interface FirewallTwoFactorVerifyResponse {
   token: string;
   expiresAt: string;
 }
+
+export interface CloudflareTunnelConnection {
+  id: string;
+  clientId: string;
+  clientVersion: string;
+  originIp: string;
+  openedAt: string;
+  coloName: string;
+}
+
+export interface CloudflareIngressRule {
+  index: number;
+  hostname: string;
+  path: string | null;
+  service: string;
+  noTlsVerify: boolean;
+  httpHostHeader: string | null;
+}
+
+export interface CloudflareTunnelStatusResponse {
+  configured: boolean;
+  configError: string | null;
+  tunnelId: string | null;
+  tunnelName: string | null;
+  status: 'healthy' | 'degraded' | 'inactive' | 'down' | null;
+  connections: CloudflareTunnelConnection[];
+  rules: CloudflareIngressRule[];
+  catchAllService: string;
+}
+
+export interface CloudflareIngressInput {
+  hostname: string;
+  path?: string;
+  service: string;
+  noTlsVerify?: boolean;
+  httpHostHeader?: string;
+  syncDns?: boolean;
+}

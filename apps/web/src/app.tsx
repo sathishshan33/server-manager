@@ -22,6 +22,7 @@ import { SettingsPage } from '@/pages/settings-page';
 import { UptimePage } from '@/pages/uptime-page';
 import { SystemMonitorPage } from '@/pages/system-monitor-page';
 import { FirewallPage } from '@/pages/firewall-page';
+import { TunnelsPage } from '@/pages/tunnels-page';
 import { Button } from '@/components/ui/button';
 
 const queryClient = new QueryClient({
@@ -102,6 +103,7 @@ export function App() {
                   <Route path="uptime" element={<UptimePage />} />
                   <Route path="system" element={<SystemMonitorPage />} />
                   <Route path="firewall" element={<FirewallPage />} />
+                  <Route path="tunnels" element={<TunnelsPage />} />
                   <Route path="projects" element={<ProjectsPage />} />
                   <Route path="projects/:id" element={<ProjectDetailPage />} />
                   <Route

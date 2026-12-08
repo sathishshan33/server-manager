@@ -33,6 +33,8 @@ import type {
   FirewallTwoFactorSendResponse,
   FirewallTwoFactorStatusResponse,
   FirewallTwoFactorVerifyResponse,
+  CloudflareIngressInput,
+  CloudflareTunnelStatusResponse,
 } from '@server-manager/shared';
 
 export class ApiError extends Error {
@@ -337,5 +339,23 @@ export const api = {
         method: 'DELETE',
         headers: firewallHeaders(),
       }),
+  },
+  tunnels: {
+    status: () => request<CloudflareTunnelStatusResponse>('/api/tunnels/status'),
+    addRule: (payload: CloudflareIngressInput) =>
+      request<CloudflareTunnelStatusResponse>('/api/tunnels/rules', {
+        method: 'POST',
+        body: jsonBody(payload),
+      }),
+    updateRule: (index: number, payload: CloudflareIngressInput) =>
+      request<CloudflareTunnelStatusResponse>(`/api/tunnels/rules/${index}`, {
+        method: 'PATCH',
+        body: jsonBody(payload),
+      }),
+    deleteRule: (index: number, deleteDns = false) =>
+      request<CloudflareTunnelStatusResponse>(
+        `/api/tunnels/rules/${index}?deleteDns=${deleteDns ? 'true' : 'false'}`,
+        { method: 'DELETE' },
+      ),
   },
 };

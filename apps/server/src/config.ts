@@ -128,6 +128,9 @@ const envSchema = z.object({
   SERVER_MANAGER_SMTP_USER: z.string().trim().default(''),
   SERVER_MANAGER_SMTP_PASS: z.string().default(''),
   SERVER_MANAGER_SMTP_FROM: z.string().trim().default(''),
+  SERVER_MANAGER_CF_ACCOUNT_ID: z.string().trim().default(''),
+  SERVER_MANAGER_CF_TUNNEL_ID: z.string().trim().default(''),
+  SERVER_MANAGER_CF_API_TOKEN: z.string().trim().default(''),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -200,6 +203,11 @@ export const config = {
     user: env.SERVER_MANAGER_SMTP_USER,
     pass: env.SERVER_MANAGER_SMTP_PASS,
     from: env.SERVER_MANAGER_SMTP_FROM || env.SERVER_MANAGER_SMTP_USER || 'noreply@localhost',
+  },
+  cloudflare: {
+    accountId: env.SERVER_MANAGER_CF_ACCOUNT_ID,
+    tunnelId: env.SERVER_MANAGER_CF_TUNNEL_ID,
+    apiToken: env.SERVER_MANAGER_CF_API_TOKEN,
   },
   version: '0.1.0',
   startedAt: new Date(),
