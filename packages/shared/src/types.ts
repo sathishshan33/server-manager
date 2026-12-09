@@ -585,7 +585,7 @@ export type UfwPolicy = (typeof UFW_POLICIES)[number];
 export const UFW_RULE_ACTIONS = ['allow', 'deny', 'reject', 'limit'] as const;
 export type UfwRuleAction = (typeof UFW_RULE_ACTIONS)[number];
 
-export const UFW_DIRECTIONS = ['in', 'out'] as const;
+export const UFW_DIRECTIONS = ['in', 'out', 'route'] as const;
 export type UfwDirection = (typeof UFW_DIRECTIONS)[number];
 
 export const UFW_PROTOCOLS = ['any', 'tcp', 'udp'] as const;

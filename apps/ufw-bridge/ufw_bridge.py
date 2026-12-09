@@ -27,7 +27,7 @@ COMMAND_TIMEOUT_S = 15
 UFW_CANDIDATES = ("/usr/sbin/ufw", "/usr/bin/ufw", "/sbin/ufw", "ufw")
 VALID_POLICIES = {"allow", "deny", "reject"}
 VALID_ACTIONS = {"allow", "deny", "reject", "limit"}
-VALID_DIRECTIONS = {"in", "out"}
+VALID_DIRECTIONS = {"in", "out", "route"}
 VALID_PROTOCOLS = {"any", "tcp", "udp"}
 VALID_LOGGING = {"off", "low", "medium", "high", "full"}
 
@@ -189,7 +189,7 @@ def parse_ufw_numbered_rules(output: str) -> list[dict[str, Any]]:
                 "number": num,
                 "to": to_part,
                 "action": action_word,
-                "direction": "out" if dir_word == "OUT" else "in",
+                "direction": "out" if dir_word == "OUT" else ("route" if dir_word == "FWD" else "in"),
                 "from": from_part,
                 "ipv6": ipv6,
                 "interfaceIn": interface_in,
@@ -336,11 +336,18 @@ def validate_and_build_add_rule_args(payload: dict[str, Any]) -> list[str]:
         raise BridgeError("Specify at least a port, IP/CIDR, interface, or application profile", "validation_error", 400)
 
     args: list[str] = []
+    if direction == "route":
+        args.append("route")
     if insert_at is not None:
         args.extend(["insert", str(insert_at)])
-    args.extend([action, direction])
+    args.append(action)
+    if direction != "route":
+        args.append(direction)
     if iface:
-        args.extend(["on", iface])
+        if direction == "route":
+            args.extend(["in", "on", iface])
+        else:
+            args.extend(["on", iface])
 
     from_val = from_ip or "any"
     to_val = to_ip or "any"

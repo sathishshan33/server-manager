@@ -659,7 +659,7 @@ export function FirewallPage() {
                     <SelectContent>
                       {UFW_DIRECTIONS.map((d) => (
                         <SelectItem key={d} value={d}>
-                          {d.toUpperCase()}
+                          {d === 'route' ? 'ROUTED' : d.toUpperCase()}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -843,7 +843,7 @@ export function FirewallPage() {
                             <Badge className={actionBadgeTone(rule.action)}>{rule.action}</Badge>
                           </td>
                           <td className="py-2.5 pr-3 font-mono uppercase text-muted">
-                            {rule.direction}
+                            {rule.direction === 'route' ? 'ROUTED' : rule.direction}
                           </td>
                           <td className="py-2.5 pr-3 font-mono text-ink">{rule.to}</td>
                           <td className="py-2.5 pr-3 font-mono text-muted">{rule.from}</td>
