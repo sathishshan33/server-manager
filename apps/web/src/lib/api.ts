@@ -35,6 +35,15 @@ import type {
   FirewallTwoFactorVerifyResponse,
   CloudflareIngressInput,
   CloudflareTunnelStatusResponse,
+  FirewallAuditEntryDto,
+  FirewallDiscoveryResponse,
+  IptablesDeleteInput,
+  IptablesMoveInput,
+  IptablesPolicyInput,
+  IptablesReplaceInput,
+  IptablesRuleInput,
+  NftDeleteInput,
+  NftRuleInput,
 } from '@server-manager/shared';
 
 export class ApiError extends Error {
@@ -310,35 +319,97 @@ export const api = {
       request<UfwStatusResponse>('/api/firewall/status', {
         headers: firewallHeaders(),
       }),
+    discover: () =>
+      request<FirewallDiscoveryResponse>('/api/firewall/discover', {
+        headers: firewallHeaders(),
+      }),
     enable: () =>
-      request<UfwStatusResponse>('/api/firewall/enable', {
+      request<FirewallDiscoveryResponse>('/api/firewall/enable', {
         method: 'POST',
         headers: firewallHeaders(),
         body: jsonBody({}),
       }),
     reload: () =>
-      request<UfwStatusResponse>('/api/firewall/reload', {
+      request<FirewallDiscoveryResponse>('/api/firewall/reload', {
         method: 'POST',
         headers: firewallHeaders(),
         body: jsonBody({}),
       }),
     updateDefaults: (payload: UfwDefaultsInput) =>
-      request<UfwStatusResponse>('/api/firewall/defaults', {
+      request<FirewallDiscoveryResponse>('/api/firewall/defaults', {
         method: 'PATCH',
         headers: firewallHeaders(),
         body: jsonBody(payload),
       }),
     addRule: (payload: UfwRuleInput) =>
-      request<UfwStatusResponse>('/api/firewall/rules', {
+      request<FirewallDiscoveryResponse>('/api/firewall/rules', {
         method: 'POST',
         headers: firewallHeaders(),
         body: jsonBody(payload),
       }),
     deleteRule: (number: number) =>
-      request<UfwStatusResponse>(`/api/firewall/rules/${number}`, {
+      request<FirewallDiscoveryResponse>(`/api/firewall/rules/${number}`, {
         method: 'DELETE',
         headers: firewallHeaders(),
       }),
+    iptables: {
+      addRule: (payload: IptablesRuleInput) =>
+        request<FirewallDiscoveryResponse>('/api/firewall/iptables/rules', {
+          method: 'POST',
+          headers: firewallHeaders(),
+          body: jsonBody(payload),
+        }),
+      replaceRule: (payload: IptablesReplaceInput) =>
+        request<FirewallDiscoveryResponse>('/api/firewall/iptables/rules', {
+          method: 'PATCH',
+          headers: firewallHeaders(),
+          body: jsonBody(payload),
+        }),
+      deleteRule: (payload: IptablesDeleteInput) =>
+        request<FirewallDiscoveryResponse>('/api/firewall/iptables/rules', {
+          method: 'DELETE',
+          headers: firewallHeaders(),
+          body: jsonBody(payload),
+        }),
+      moveRule: (payload: IptablesMoveInput) =>
+        request<FirewallDiscoveryResponse>('/api/firewall/iptables/rules/move', {
+          method: 'POST',
+          headers: firewallHeaders(),
+          body: jsonBody(payload),
+        }),
+      setPolicy: (payload: IptablesPolicyInput) =>
+        request<FirewallDiscoveryResponse>('/api/firewall/iptables/policy', {
+          method: 'PATCH',
+          headers: firewallHeaders(),
+          body: jsonBody(payload),
+        }),
+    },
+    nft: {
+      addRule: (payload: NftRuleInput) =>
+        request<FirewallDiscoveryResponse>('/api/firewall/nft/rules', {
+          method: 'POST',
+          headers: firewallHeaders(),
+          body: jsonBody(payload),
+        }),
+      deleteRule: (payload: NftDeleteInput) =>
+        request<FirewallDiscoveryResponse>('/api/firewall/nft/rules', {
+          method: 'DELETE',
+          headers: firewallHeaders(),
+          body: jsonBody(payload),
+        }),
+    },
+    audit: {
+      list: () =>
+        request<FirewallAuditEntryDto[]>('/api/firewall/audit', {
+          headers: firewallHeaders(),
+        }),
+      restore: (id: string) =>
+        request<FirewallDiscoveryResponse>(`/api/firewall/audit/${id}/restore`, {
+          method: 'POST',
+          headers: firewallHeaders(),
+          body: jsonBody({}),
+        }),
+    },
   },
   tunnels: {
     status: () => request<CloudflareTunnelStatusResponse>('/api/tunnels/status'),

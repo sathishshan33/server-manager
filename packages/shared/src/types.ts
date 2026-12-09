@@ -647,11 +647,20 @@ export interface UfwDefaultsInput {
 export type UfwBridgeAction =
   | { action: 'status' }
   | { action: 'service_status' }
+  | { action: 'discover' }
   | { action: 'enable' }
   | { action: 'reload' }
   | { action: 'set_defaults'; payload: UfwDefaultsInput }
   | { action: 'add_rule'; payload: UfwRuleInput }
-  | { action: 'delete_rule'; payload: { number: number } };
+  | { action: 'delete_rule'; payload: { number: number } }
+  | { action: 'iptables_add_rule'; payload: IptablesRuleInput }
+  | { action: 'iptables_replace_rule'; payload: IptablesReplaceInput }
+  | { action: 'iptables_delete_rule'; payload: IptablesDeleteInput }
+  | { action: 'iptables_move_rule'; payload: IptablesMoveInput }
+  | { action: 'iptables_set_policy'; payload: IptablesPolicyInput }
+  | { action: 'nft_add_rule'; payload: NftRuleInput }
+  | { action: 'nft_delete_rule'; payload: NftDeleteInput }
+  | { action: 'restore_snapshot'; payload: FirewallSnapshotData };
 
 export type UfwBridgeRequest = { id: string } & UfwBridgeAction;
 
@@ -663,7 +672,11 @@ export interface UfwBridgeServiceData {
 }
 
 export type UfwBridgeResponse =
-  | { id: string; ok: true; data: UfwStatusData | UfwBridgeServiceData }
+  | {
+      id: string;
+      ok: true;
+      data: UfwStatusData | UfwBridgeServiceData | FirewallDiscoveryData | FirewallMutationResult;
+    }
   | { id: string; ok: false; error: { code: string; message: string; statusCode?: number } };
 
 export interface FirewallTwoFactorStatusResponse {
@@ -723,4 +736,253 @@ export interface CloudflareIngressInput {
   noTlsVerify?: boolean;
   httpHostHeader?: string;
   syncDns?: boolean;
+}
+
+export const FIREWALL_RULE_ORIGINS = [
+  'ufw',
+  'docker',
+  'server-manager',
+  'system',
+  'unknown',
+] as const;
+export type FirewallRuleOrigin = (typeof FIREWALL_RULE_ORIGINS)[number];
+
+export const FIREWALL_BACKENDS = ['ufw', 'iptables', 'ip6tables', 'nftables'] as const;
+export type FirewallBackend = (typeof FIREWALL_BACKENDS)[number];
+
+export const IPTABLES_TABLES = ['filter', 'nat', 'mangle', 'raw', 'security'] as const;
+export type IptablesTable = (typeof IPTABLES_TABLES)[number];
+
+export const IPTABLES_ACTIONS = ['ACCEPT', 'DROP', 'REJECT', 'RETURN', 'LOG'] as const;
+export type IptablesAction = (typeof IPTABLES_ACTIONS)[number];
+
+export const IPTABLES_PROTOCOLS = ['all', 'tcp', 'udp', 'icmp', 'icmpv6'] as const;
+export type IptablesProtocol = (typeof IPTABLES_PROTOCOLS)[number];
+
+export interface FirewallInterfaceInfo {
+  name: string;
+  state: string;
+  addresses: string[];
+  kind: string | null;
+}
+
+export interface FirewallBackendCapabilities {
+  ufwInstalled: boolean;
+  ufwActive: boolean;
+  iptablesInstalled: boolean;
+  iptablesMode: 'nf_tables' | 'legacy' | 'unknown' | null;
+  ip6tablesInstalled: boolean;
+  nftablesInstalled: boolean;
+  nftablesActive: boolean;
+  dockerDetected: boolean;
+  tablesAvailable: string[];
+  interfaces: FirewallInterfaceInfo[];
+  persistenceNotes: string[];
+}
+
+export interface FirewallChainInfo {
+  backend: 'iptables' | 'ip6tables' | 'nftables';
+  family: string;
+  table: string;
+  name: string;
+  policy: string | null;
+  hook: string | null;
+  priority: number | null;
+  packets: number | null;
+  bytes: number | null;
+  references: number | null;
+  origin: FirewallRuleOrigin;
+  isDockerManaged: boolean;
+  isDockerUser: boolean;
+  ruleCount: number;
+}
+
+export interface FirewallRuleExplanation {
+  summary: string;
+  verifiedFacts: string[];
+  inferredImpacts: string[];
+  affectedTraffic: string;
+  affectedNetworks: string;
+  affectedPorts: string;
+  dockerImpact: string | null;
+  sshImpact: string | null;
+  precedenceNote: string | null;
+}
+
+export interface UnifiedFirewallRule {
+  id: string;
+  backend: FirewallBackend;
+  family: 'ipv4' | 'ipv6' | 'inet' | 'other';
+  table: string;
+  chain: string;
+  position: number;
+  handle: number | null;
+  action: string;
+  protocol: string;
+  source: string;
+  destination: string;
+  sourcePort: string | null;
+  destinationPort: string | null;
+  inInterface: string | null;
+  outInterface: string | null;
+  ctstate: string | null;
+  packets: number | null;
+  bytes: number | null;
+  comment: string | null;
+  active: boolean;
+  persistent: boolean | null;
+  origin: FirewallRuleOrigin;
+  originLabel: string;
+  mirroredFrom: string | null;
+  raw: string;
+  extra: string;
+  explanation: FirewallRuleExplanation;
+}
+
+export interface NetworkFlowStageRule {
+  id: string;
+  action: string;
+  summary: string;
+  origin: FirewallRuleOrigin;
+  packets: number | null;
+}
+
+export interface NetworkFlowNode {
+  id: string;
+  title: string;
+  subtitle: string;
+  kind: 'source' | 'interface' | 'chain' | 'decision' | 'target';
+  tone: 'neutral' | 'allow' | 'warn' | 'block';
+  policy?: string | null;
+  ruleCount?: number;
+  highlights: NetworkFlowStageRule[];
+}
+
+export interface NetworkFlowEdge {
+  from: string;
+  to: string;
+  label?: string;
+}
+
+export interface NetworkFlowModel {
+  nodes: NetworkFlowNode[];
+  edges: NetworkFlowEdge[];
+  dockerPublishedPorts: Array<{
+    protocol: string;
+    hostPort: string;
+    containerIp: string;
+    containerPort: string;
+  }>;
+  blockingAlerts: string[];
+}
+
+export interface FirewallDockerSummary {
+  detected: boolean;
+  dockerUserRules: number;
+  dockerUserBlockingRules: number;
+  dockerManagedChains: string[];
+  warnings: string[];
+}
+
+export interface FirewallDiscoveryData {
+  discoveredAt: string;
+  capabilities: FirewallBackendCapabilities;
+  ufw: UfwStatusData;
+  chains: FirewallChainInfo[];
+  rules: UnifiedFirewallRule[];
+  networkFlow: NetworkFlowModel;
+  dockerSummary: FirewallDockerSummary;
+}
+
+export interface FirewallDiscoveryResponse extends FirewallDiscoveryData {
+  bridgeConnected: boolean;
+  bridgeError: string | null;
+}
+
+export interface FirewallSnapshotData {
+  capturedAt: string;
+  iptablesSave: string | null;
+  ip6tablesSave: string | null;
+}
+
+export interface FirewallMutationResult {
+  discovery: FirewallDiscoveryData;
+  snapshotBefore: FirewallSnapshotData;
+}
+
+export interface IptablesRuleInput {
+  family: 'ipv4' | 'ipv6';
+  table: IptablesTable;
+  chain: string;
+  position?: number;
+  action: IptablesAction;
+  protocol: IptablesProtocol;
+  source?: string;
+  destination?: string;
+  sourcePort?: string;
+  destinationPort?: string;
+  inInterface?: string;
+  outInterface?: string;
+  ctstate?: string;
+  comment?: string;
+}
+
+export interface IptablesReplaceInput extends IptablesRuleInput {
+  position: number;
+}
+
+export interface IptablesDeleteInput {
+  family: 'ipv4' | 'ipv6';
+  table: IptablesTable;
+  chain: string;
+  position: number;
+}
+
+export interface IptablesMoveInput {
+  family: 'ipv4' | 'ipv6';
+  table: IptablesTable;
+  chain: string;
+  fromPosition: number;
+  toPosition: number;
+}
+
+export interface IptablesPolicyInput {
+  family: 'ipv4' | 'ipv6';
+  table: IptablesTable;
+  chain: 'INPUT' | 'FORWARD' | 'OUTPUT' | 'PREROUTING' | 'POSTROUTING';
+  policy: 'ACCEPT' | 'DROP';
+}
+
+export interface NftRuleInput {
+  family: 'ip' | 'ip6' | 'inet';
+  table: string;
+  chain: string;
+  action: 'accept' | 'drop' | 'reject' | 'return';
+  protocol?: 'tcp' | 'udp' | 'icmp' | 'icmpv6';
+  source?: string;
+  destination?: string;
+  destinationPort?: string;
+  inInterface?: string;
+  outInterface?: string;
+  ctstate?: string;
+  comment?: string;
+}
+
+export interface NftDeleteInput {
+  family: 'ip' | 'ip6' | 'inet';
+  table: string;
+  chain: string;
+  handle: number;
+}
+
+export interface FirewallAuditEntryDto {
+  id: string;
+  actor: string;
+  action: string;
+  backend: string;
+  summary: string;
+  warnings: string[];
+  hasSnapshot: boolean;
+  restoredAt: string | null;
+  createdAt: string;
 }

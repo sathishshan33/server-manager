@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import net from 'node:net';
 import type {
+  FirewallDiscoveryData,
+  FirewallDiscoveryResponse,
+  FirewallMutationResult,
   FirewallServiceInfo,
   UfwBridgeAction,
   UfwBridgeRequest,
@@ -12,7 +15,7 @@ import type {
 import { config } from '../../config.js';
 import { AppError } from '../../lib/errors.js';
 
-const BRIDGE_TIMEOUT_MS = 18_000;
+const BRIDGE_TIMEOUT_MS = 25_000;
 
 export class UfwBridgeUnavailableError extends AppError {
   constructor(message: string) {
@@ -47,7 +50,12 @@ function sendBridgeRequest<T = UfwStatusData>(action: UfwBridgeAction): Promise<
     };
 
     const timer = setTimeout(() => {
-      finishError(new AppError('UFW bridge request timed out', { statusCode: 504, code: 'ufw_bridge_timeout' }));
+      finishError(
+        new AppError('Firewall bridge request timed out', {
+          statusCode: 504,
+          code: 'ufw_bridge_timeout',
+        }),
+      );
     }, BRIDGE_TIMEOUT_MS);
 
     socket.setEncoding('utf8');
@@ -64,7 +72,12 @@ function sendBridgeRequest<T = UfwStatusData>(action: UfwBridgeAction): Promise<
       try {
         const res = JSON.parse(line) as UfwBridgeResponse;
         if (res.id !== id) {
-          finishError(new AppError('Mismatched response ID from UFW bridge', { statusCode: 502, code: 'ufw_bridge_protocol' }));
+          finishError(
+            new AppError('Mismatched response ID from firewall bridge', {
+              statusCode: 502,
+              code: 'ufw_bridge_protocol',
+            }),
+          );
           return;
         }
         if (res.ok) {
@@ -78,7 +91,12 @@ function sendBridgeRequest<T = UfwStatusData>(action: UfwBridgeAction): Promise<
           );
         }
       } catch {
-        finishError(new AppError('Invalid response from UFW bridge', { statusCode: 502, code: 'ufw_bridge_protocol' }));
+        finishError(
+          new AppError('Invalid response from firewall bridge', {
+            statusCode: 502,
+            code: 'ufw_bridge_protocol',
+          }),
+        );
       }
     });
 
@@ -86,7 +104,7 @@ function sendBridgeRequest<T = UfwStatusData>(action: UfwBridgeAction): Promise<
       if (err.code === 'ENOENT' || err.code === 'ECONNREFUSED') {
         finishError(
           new UfwBridgeUnavailableError(
-            `UFW bridge is not running (${config.ufwSocketPath}). Install and start it with: sudo ./install-ufw.sh`,
+            `Firewall bridge is not running (${config.ufwSocketPath}). Install and start it with: sudo ./install-ufw.sh`,
           ),
         );
         return;
@@ -94,7 +112,7 @@ function sendBridgeRequest<T = UfwStatusData>(action: UfwBridgeAction): Promise<
       if (err.code === 'EACCES' || err.code === 'EPERM') {
         finishError(
           new UfwBridgeUnavailableError(
-            `Permission denied connecting to UFW bridge (${config.ufwSocketPath}). Check socket group permissions.`,
+            `Permission denied connecting to firewall bridge (${config.ufwSocketPath}). Check socket group permissions.`,
           ),
         );
         return;
@@ -104,7 +122,7 @@ function sendBridgeRequest<T = UfwStatusData>(action: UfwBridgeAction): Promise<
 
     socket.on('close', () => {
       if (!settled) {
-        finishError(new UfwBridgeUnavailableError('UFW bridge closed connection unexpectedly'));
+        finishError(new UfwBridgeUnavailableError('Firewall bridge closed connection unexpectedly'));
       }
     });
   });
@@ -112,7 +130,7 @@ function sendBridgeRequest<T = UfwStatusData>(action: UfwBridgeAction): Promise<
 
 export async function getFirewallStatus(): Promise<UfwStatusResponse> {
   try {
-    const data = await sendBridgeRequest({ action: 'status' });
+    const data = await sendBridgeRequest<UfwStatusData>({ action: 'status' });
     return {
       ...data,
       bridgeConnected: true,
@@ -132,6 +150,65 @@ export async function getFirewallStatus(): Promise<UfwStatusResponse> {
         rules: [],
         appProfiles: [],
         rawStatus: '',
+      };
+    }
+    throw err;
+  }
+}
+
+export async function discoverFirewall(): Promise<FirewallDiscoveryResponse> {
+  try {
+    const data = await sendBridgeRequest<FirewallDiscoveryData>({ action: 'discover' });
+    return {
+      ...data,
+      bridgeConnected: true,
+      bridgeError: null,
+    };
+  } catch (err) {
+    if (err instanceof UfwBridgeUnavailableError) {
+      return {
+        bridgeConnected: false,
+        bridgeError: err.message,
+        discoveredAt: new Date().toISOString(),
+        capabilities: {
+          ufwInstalled: false,
+          ufwActive: false,
+          iptablesInstalled: false,
+          iptablesMode: null,
+          ip6tablesInstalled: false,
+          nftablesInstalled: false,
+          nftablesActive: false,
+          dockerDetected: false,
+          tablesAvailable: [],
+          interfaces: [],
+          persistenceNotes: [],
+        },
+        ufw: {
+          installed: false,
+          active: false,
+          defaultIncoming: null,
+          defaultOutgoing: null,
+          defaultRouted: null,
+          logging: null,
+          rules: [],
+          appProfiles: [],
+          rawStatus: '',
+        },
+        chains: [],
+        rules: [],
+        networkFlow: {
+          nodes: [],
+          edges: [],
+          dockerPublishedPorts: [],
+          blockingAlerts: [],
+        },
+        dockerSummary: {
+          detected: false,
+          dockerUserRules: 0,
+          dockerUserBlockingRules: 0,
+          dockerManagedChains: [],
+          warnings: [],
+        },
       };
     }
     throw err;
@@ -159,11 +236,8 @@ export async function getFirewallServiceInfo(): Promise<FirewallServiceInfo> {
   }
 }
 
-export async function runFirewallAction(action: Exclude<UfwBridgeAction, { action: 'status' | 'service_status' }>): Promise<UfwStatusResponse> {
-  const data = await sendBridgeRequest(action);
-  return {
-    ...data,
-    bridgeConnected: true,
-    bridgeError: null,
-  };
+export async function runFirewallMutation(
+  action: Exclude<UfwBridgeAction, { action: 'status' | 'service_status' | 'discover' }>,
+): Promise<FirewallMutationResult> {
+  return sendBridgeRequest<FirewallMutationResult>(action);
 }

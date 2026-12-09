@@ -175,6 +175,22 @@ export const uptimeChecksArchive = mysqlTable(
   (table) => [index('uptime_checks_archive_checked_at_idx').on(table.checkedAt)],
 );
 
+export const firewallAuditLogs = mysqlTable(
+  'firewall_audit_logs',
+  {
+    id: varchar('id', { length: 36 }).primaryKey(),
+    actor: varchar('actor', { length: 120 }).notNull(),
+    action: varchar('action', { length: 64 }).notNull(),
+    backend: varchar('backend', { length: 32 }).notNull(),
+    summary: varchar('summary', { length: 512 }).notNull(),
+    warnings: longtext('warnings').notNull(),
+    snapshotBefore: longtext('snapshot_before'),
+    restoredAt: datetime('restored_at', { fsp: 3 }),
+    createdAt: datetime('created_at', { fsp: 3 }).notNull().default(sql`CURRENT_TIMESTAMP(3)`),
+  },
+  (table) => [index('firewall_audit_created_at_idx').on(table.createdAt)],
+);
+
 export type ProjectRow = typeof projects.$inferSelect;
 export type ProjectInsert = typeof projects.$inferInsert;
 export type ProcessSessionRow = typeof processSessions.$inferSelect;
@@ -182,3 +198,4 @@ export type DeploymentRow = typeof deployments.$inferSelect;
 export type ResourceSampleRow = typeof resourceSamples.$inferSelect;
 export type UptimeCheckRow = typeof uptimeChecks.$inferSelect;
 export type UptimeArchivedCheckRow = typeof uptimeChecksArchive.$inferSelect;
+export type FirewallAuditLogRow = typeof firewallAuditLogs.$inferSelect;
