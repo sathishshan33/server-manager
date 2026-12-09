@@ -17,3 +17,6 @@ apps/server/drizzle/meta/_journal.json.bak
 .dev-projects/
 .test-repos/
 node-compile-cache/
+
+__pycache__/
+*.pyc
