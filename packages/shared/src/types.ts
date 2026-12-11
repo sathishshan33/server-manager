@@ -986,3 +986,32 @@ export interface FirewallAuditEntryDto {
   restoredAt: string | null;
   createdAt: string;
 }
+
+export interface ProjectGroupDto {
+  id: string;
+  name: string;
+  description: string | null;
+  projectIds: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProjectGroupInput {
+  name: string;
+  description?: string | null;
+  projectIds: string[];
+}
+
+export interface ProjectGroupActionItemResult {
+  projectId: string;
+  projectName: string;
+  status: 'ok' | 'error';
+  error?: string;
+}
+
+export interface ProjectGroupActionResult {
+  groupId: string;
+  groupName: string;
+  action: 'start' | 'stop' | 'restart';
+  results: ProjectGroupActionItemResult[];
+}

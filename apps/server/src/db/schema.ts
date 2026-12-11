@@ -191,6 +191,36 @@ export const firewallAuditLogs = mysqlTable(
   (table) => [index('firewall_audit_created_at_idx').on(table.createdAt)],
 );
 
+export const projectGroups = mysqlTable(
+  'project_groups',
+  {
+    id: varchar('id', { length: 36 }).primaryKey(),
+    name: varchar('name', { length: 120 }).notNull(),
+    description: text('description'),
+    createdAt: datetime('created_at', { fsp: 3 }).notNull().default(sql`CURRENT_TIMESTAMP(3)`),
+    updatedAt: datetime('updated_at', { fsp: 3 }).notNull().default(sql`CURRENT_TIMESTAMP(3)`),
+  },
+  (table) => [uniqueIndex('project_groups_name_unique').on(table.name)],
+);
+
+export const projectGroupMembers = mysqlTable(
+  'project_group_members',
+  {
+    id: varchar('id', { length: 36 }).primaryKey(),
+    groupId: varchar('group_id', { length: 36 })
+      .notNull()
+      .references(() => projectGroups.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
+    projectId: varchar('project_id', { length: 36 })
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
+    sortOrder: int('sort_order').notNull().default(0),
+  },
+  (table) => [
+    uniqueIndex('project_group_members_group_project_unique').on(table.groupId, table.projectId),
+    index('project_group_members_group_order_idx').on(table.groupId, table.sortOrder),
+  ],
+);
+
 export type ProjectRow = typeof projects.$inferSelect;
 export type ProjectInsert = typeof projects.$inferInsert;
 export type ProcessSessionRow = typeof processSessions.$inferSelect;
@@ -199,3 +229,5 @@ export type ResourceSampleRow = typeof resourceSamples.$inferSelect;
 export type UptimeCheckRow = typeof uptimeChecks.$inferSelect;
 export type UptimeArchivedCheckRow = typeof uptimeChecksArchive.$inferSelect;
 export type FirewallAuditLogRow = typeof firewallAuditLogs.$inferSelect;
+export type ProjectGroupRow = typeof projectGroups.$inferSelect;
+export type ProjectGroupMemberRow = typeof projectGroupMembers.$inferSelect;

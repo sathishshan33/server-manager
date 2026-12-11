@@ -44,6 +44,9 @@ import type {
   IptablesRuleInput,
   NftDeleteInput,
   NftRuleInput,
+  ProjectGroupActionResult,
+  ProjectGroupDto,
+  ProjectGroupInput,
 } from '@server-manager/shared';
 
 export class ApiError extends Error {
@@ -428,5 +431,43 @@ export const api = {
         `/api/tunnels/rules/${index}?deleteDns=${deleteDns ? 'true' : 'false'}`,
         { method: 'DELETE' },
       ),
+  },
+  groups: {
+    list: () => request<ProjectGroupDto[]>('/api/groups'),
+    create: (payload: ProjectGroupInput) =>
+      request<ProjectGroupDto>('/api/groups', {
+        method: 'POST',
+        body: jsonBody(payload),
+      }),
+    update: (id: string, payload: Partial<ProjectGroupInput>) =>
+      request<ProjectGroupDto>(`/api/groups/${id}`, {
+        method: 'PATCH',
+        body: jsonBody(payload),
+      }),
+    delete: (id: string) =>
+      request<{ ok: boolean }>(`/api/groups/${id}`, {
+        method: 'DELETE',
+        body: jsonBody({}),
+      }),
+    reorder: (id: string, projectIds: string[]) =>
+      request<ProjectGroupDto>(`/api/groups/${id}/reorder`, {
+        method: 'POST',
+        body: jsonBody({ projectIds }),
+      }),
+    start: (id: string) =>
+      request<ProjectGroupActionResult>(`/api/groups/${id}/start`, {
+        method: 'POST',
+        body: jsonBody({}),
+      }),
+    stop: (id: string) =>
+      request<ProjectGroupActionResult>(`/api/groups/${id}/stop`, {
+        method: 'POST',
+        body: jsonBody({}),
+      }),
+    restart: (id: string) =>
+      request<ProjectGroupActionResult>(`/api/groups/${id}/restart`, {
+        method: 'POST',
+        body: jsonBody({}),
+      }),
   },
 };
