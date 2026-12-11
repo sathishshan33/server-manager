@@ -1,5 +1,4 @@
 import * as React from 'react';
-import { Link } from 'react-router-dom';
 import {
   ArrowDown,
   ArrowUp,
@@ -12,7 +11,6 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { ProjectDto, ProjectGroupDto } from '@server-manager/shared';
-import { StatusBadge } from '@/components/projects/status-badge';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -25,7 +23,6 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   Dialog,
   DialogContent,
@@ -44,10 +41,10 @@ import {
   useDeleteProjectGroup,
   useGroupLifecycleAction,
   useProjectGroups,
-  useReorderProjectGroup,
   useUpdateProjectGroup,
 } from '@/hooks/use-groups';
 import { useProjects } from '@/hooks/use-queries';
+import { formatBytes, formatCpu } from '@/lib/utils';
 
 function swapAt(ids: string[], index: number, delta: -1 | 1): string[] {
   const next = [...ids];
@@ -67,7 +64,6 @@ export function GroupsPanel() {
   const createMutation = useCreateProjectGroup();
   const updateMutation = useUpdateProjectGroup();
   const deleteMutation = useDeleteProjectGroup();
-  const reorderMutation = useReorderProjectGroup();
   const lifecycleMutation = useGroupLifecycleAction();
 
   const [modalOpen, setModalOpen] = React.useState(false);
@@ -129,14 +125,13 @@ export function GroupsPanel() {
     createMutation.isPending ||
     updateMutation.isPending ||
     deleteMutation.isPending ||
-    reorderMutation.isPending ||
     lifecycleMutation.isPending;
 
   if (groupsQuery.isPending) {
     return (
       <div className="space-y-3">
-        <Skeleton className="h-44" />
-        <Skeleton className="h-44" />
+        <Skeleton className="h-12" />
+        <Skeleton className="h-56" />
       </div>
     );
   }
@@ -147,9 +142,9 @@ export function GroupsPanel() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-panel/60 px-4 py-3">
         <div>
-          <div className="text-xs font-medium text-ink">Ordered Project Groups</div>
+          <div className="text-xs font-medium text-ink">Project Groups</div>
           <p className="text-[11px] text-subtle">
-            Start, stop, or restart all projects in a group sequentially in the exact order shown.
+            Click a group row or Edit to inspect and arrange its project execution order.
           </p>
         </div>
         <Button size="sm" onClick={openCreateModal}>
@@ -173,165 +168,168 @@ export function GroupsPanel() {
           />
         </div>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-2">
-          {groups.map((group) => {
-            const orderedProjects = group.projectIds
-              .map((id) => projectsById.get(id))
-              .filter((p): p is ProjectDto => Boolean(p));
-            const runningCount = orderedProjects.filter((p) =>
-              ['running', 'starting', 'stopping'].includes(p.runtime.status),
-            ).length;
+        <div className="overflow-hidden rounded-lg border border-line bg-panel/70">
+          <div className="overflow-x-auto">
+            <table className="w-full table-fixed border-collapse text-left">
+              <thead>
+                <tr className="border-b border-line font-mono text-[9.5px] uppercase tracking-[0.08em] text-subtle">
+                  <th className="w-[260px] whitespace-nowrap px-3 py-2.5 font-medium">Group</th>
+                  <th className="w-[120px] whitespace-nowrap px-3 py-2.5 font-medium">Projects</th>
+                  <th className="w-[110px] whitespace-nowrap px-3 py-2.5 font-medium">Status</th>
+                  <th className="w-[90px] whitespace-nowrap px-3 py-2.5 font-medium">Total CPU</th>
+                  <th className="w-[100px] whitespace-nowrap px-3 py-2.5 font-medium">Total RAM</th>
+                  <th className="w-[240px] whitespace-nowrap px-3 py-2.5 text-right font-medium">
+                    Actions
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {groups.map((group) => {
+                  const members = group.projectIds
+                    .map((id) => projectsById.get(id))
+                    .filter((p): p is ProjectDto => Boolean(p));
+                  const runningCount = members.filter((p) =>
+                    ['running', 'starting', 'stopping'].includes(p.runtime.status),
+                  ).length;
+                  const totalCpu = members.reduce(
+                    (sum, p) => sum + (p.runtime.cpuPercent ?? 0),
+                    0,
+                  );
+                  const totalMemory = members.reduce(
+                    (sum, p) => sum + (p.runtime.memoryBytes ?? 0),
+                    0,
+                  );
 
-            return (
-              <Card key={group.id} className="overflow-hidden">
-                <CardHeader className="border-b border-line/70 pb-3.5">
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <CardTitle className="truncate text-sm">{group.name}</CardTitle>
-                        <Badge className="border-line bg-white/[0.04] font-mono text-[10px] text-muted">
-                          {runningCount}/{orderedProjects.length} running
-                        </Badge>
-                      </div>
-                      {group.description ? (
-                        <p className="mt-1 text-[11px] text-subtle">{group.description}</p>
-                      ) : null}
-                    </div>
+                  const statusLabel =
+                    members.length === 0
+                      ? 'Empty'
+                      : runningCount === members.length
+                        ? 'Running'
+                        : runningCount > 0
+                          ? 'Partial'
+                          : 'Stopped';
 
-                    <div className="flex flex-wrap items-center gap-1">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-7 px-2 text-[11px] text-success hover:text-success"
-                        disabled={anyMutating || orderedProjects.length === 0}
-                        onClick={() =>
-                          lifecycleMutation.mutate({ id: group.id, action: 'start' })
-                        }
-                        title="Start all in order"
-                      >
-                        <Play className="mr-1 h-3 w-3" />
-                        Start
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-7 px-2 text-[11px]"
-                        disabled={anyMutating || orderedProjects.length === 0}
-                        onClick={() =>
-                          lifecycleMutation.mutate({ id: group.id, action: 'restart' })
-                        }
-                        title="Restart all in order"
-                      >
-                        <RotateCw className="mr-1 h-3 w-3" />
-                        Restart
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-7 px-2 text-[11px] text-danger hover:text-danger"
-                        disabled={anyMutating || orderedProjects.length === 0}
-                        onClick={() =>
-                          lifecycleMutation.mutate({ id: group.id, action: 'stop' })
-                        }
-                        title="Stop all in order"
-                      >
-                        <Square className="mr-1 h-3 w-3" />
-                        Stop
-                      </Button>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="h-7 w-7 text-subtle hover:text-ink"
-                        disabled={anyMutating}
-                        onClick={() => openEditModal(group)}
-                        title="Edit group"
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="h-7 w-7 text-subtle hover:text-danger"
-                        disabled={anyMutating}
-                        onClick={() => setDeleteTarget(group)}
-                        title="Delete group"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
-                    </div>
-                  </div>
-                </CardHeader>
+                  const statusTone =
+                    members.length === 0
+                      ? 'border-line bg-white/[0.04] text-subtle'
+                      : runningCount === members.length
+                        ? 'border-success/30 bg-success/10 text-success'
+                        : runningCount > 0
+                          ? 'border-warning/30 bg-warning/10 text-warning'
+                          : 'border-line bg-white/[0.04] text-muted';
 
-                <CardContent className="p-3">
-                  {orderedProjects.length === 0 ? (
-                    <div className="rounded-md border border-line bg-[#0a0c0f] px-3 py-5 text-center text-xs text-subtle">
-                      No projects in this group yet. Click Edit to add projects.
-                    </div>
-                  ) : (
-                    <div className="space-y-1.5">
-                      {orderedProjects.map((project, index) => (
-                        <div
-                          key={project.id}
-                          className="flex items-center justify-between gap-2 rounded-md border border-line/70 bg-[#0a0c0f] px-3 py-2 text-xs"
-                        >
-                          <div className="flex min-w-0 items-center gap-2.5">
-                            <span className="w-5 shrink-0 font-mono text-[10px] text-subtle">
-                              #{index + 1}
-                            </span>
-                            <Link
-                              to={`/projects/${project.id}`}
-                              className="truncate font-medium text-ink hover:text-accent"
-                            >
-                              {project.name}
-                            </Link>
-                            {project.port ? (
-                              <span className="font-mono text-[10px] text-subtle">
-                                :{project.port}
-                              </span>
+                  return (
+                    <tr
+                      key={group.id}
+                      onClick={() => openEditModal(group)}
+                      className="table-row-hover cursor-pointer border-b border-line/50 last:border-b-0"
+                    >
+                      <td className="px-3 py-2.5">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <div className="grid h-7 w-7 shrink-0 place-items-center rounded-md border border-line bg-elevated font-mono text-[9px] font-medium uppercase text-muted">
+                            {group.name.slice(0, 2)}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="truncate text-[12px] font-medium text-ink">
+                              {group.name}
+                            </div>
+                            {group.description ? (
+                              <div className="mt-0.5 truncate text-[9.5px] text-subtle">
+                                {group.description}
+                              </div>
                             ) : null}
                           </div>
-
-                          <div className="flex shrink-0 items-center gap-1.5">
-                            <StatusBadge status={project.runtime.status} />
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-6 w-6 text-subtle hover:text-ink"
-                              disabled={anyMutating || index === 0}
-                              title="Move up"
-                              onClick={() =>
-                                reorderMutation.mutate({
-                                  id: group.id,
-                                  projectIds: swapAt(group.projectIds, index, -1),
-                                })
-                              }
-                            >
-                              <ArrowUp className="h-3 w-3" />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-6 w-6 text-subtle hover:text-ink"
-                              disabled={anyMutating || index === orderedProjects.length - 1}
-                              title="Move down"
-                              onClick={() =>
-                                reorderMutation.mutate({
-                                  id: group.id,
-                                  projectIds: swapAt(group.projectIds, index, 1),
-                                })
-                              }
-                            >
-                              <ArrowDown className="h-3 w-3" />
-                            </Button>
-                          </div>
                         </div>
-                      ))}
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-            );
-          })}
+                      </td>
+
+                      <td className="px-3 py-2.5 font-mono text-[11px] text-muted">
+                        {runningCount} / {members.length} running
+                      </td>
+
+                      <td className="px-3 py-2.5">
+                        <Badge className={statusTone}>{statusLabel}</Badge>
+                      </td>
+
+                      <td className="px-3 py-2.5 font-mono text-[11px] text-ink">
+                        {formatCpu(Math.round(totalCpu * 10) / 10)}
+                      </td>
+
+                      <td className="px-3 py-2.5 font-mono text-[11px] text-ink">
+                        {formatBytes(totalMemory)}
+                      </td>
+
+                      <td
+                        className="px-3 py-2.5 text-right"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="inline-flex items-center gap-1">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 px-2 text-[11px] text-success hover:text-success"
+                            disabled={anyMutating || members.length === 0}
+                            onClick={() =>
+                              lifecycleMutation.mutate({ id: group.id, action: 'start' })
+                            }
+                            title="Start all in order"
+                          >
+                            <Play className="mr-1 h-3 w-3" />
+                            Start
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 px-2 text-[11px]"
+                            disabled={anyMutating || members.length === 0}
+                            onClick={() =>
+                              lifecycleMutation.mutate({ id: group.id, action: 'restart' })
+                            }
+                            title="Restart all in order"
+                          >
+                            <RotateCw className="mr-1 h-3 w-3" />
+                            Restart
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 px-2 text-[11px] text-danger hover:text-danger"
+                            disabled={anyMutating || members.length === 0}
+                            onClick={() =>
+                              lifecycleMutation.mutate({ id: group.id, action: 'stop' })
+                            }
+                            title="Stop all in order"
+                          >
+                            <Square className="mr-1 h-3 w-3" />
+                            Stop
+                          </Button>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-7 w-7 text-subtle hover:text-ink"
+                            disabled={anyMutating}
+                            onClick={() => openEditModal(group)}
+                            title="Edit group"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-7 w-7 text-subtle hover:text-danger"
+                            disabled={anyMutating}
+                            onClick={() => setDeleteTarget(group)}
+                            title="Delete group"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -345,7 +343,9 @@ export function GroupsPanel() {
       >
         <DialogContent className="max-w-xl">
           <DialogHeader>
-            <DialogTitle>{editingGroup ? `Edit Group: ${editingGroup.name}` : 'New Project Group'}</DialogTitle>
+            <DialogTitle>
+              {editingGroup ? `Edit Group: ${editingGroup.name}` : 'New Project Group'}
+            </DialogTitle>
             <DialogDescription>
               Select projects and arrange their execution order. Group Start, Stop, and Restart run sequentially from #1 down.
             </DialogDescription>
@@ -401,6 +401,9 @@ export function GroupsPanel() {
                           <div className="flex items-center gap-2">
                             <span className="font-mono text-[10px] text-subtle">#{idx + 1}</span>
                             <span className="font-medium text-ink">{p.name}</span>
+                            <span className="font-mono text-[10px] text-subtle">
+                              {formatCpu(p.runtime.cpuPercent)} · {formatBytes(p.runtime.memoryBytes)}
+                            </span>
                           </div>
                           <div className="flex items-center gap-1">
                             <Button
