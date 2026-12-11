@@ -123,6 +123,7 @@ export function App() {
             <Toaster
               theme="dark"
               position="bottom-right"
+              closeButton
               toastOptions={{
                 style: {
                   background: '#111419',
