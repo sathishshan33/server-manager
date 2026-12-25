@@ -13,6 +13,7 @@ import {
 import type { ProjectDto } from '@server-manager/shared';
 import { ProjectForm } from '@/components/projects/project-form';
 import { DeleteProjectDialog } from '@/components/projects/delete-project-dialog';
+import { ManualExecutionsRunner } from '@/components/projects/manual-executions-runner';
 import { SectionCard } from '@/components/projects/section-card';
 import { Button } from '@/components/ui/button';
 import {
@@ -124,6 +125,15 @@ export function ProjectConfigurationTab({ project }: { project: ProjectDto }) {
           </>
         )}
       </SectionCard>
+
+      {project.manualExecutions?.length > 0 ? (
+        <SectionCard
+          title="Run manual executions"
+          description="Trigger saved manual commands on demand. Save any configuration edits below before running newly added or changed commands."
+        >
+          <ManualExecutionsRunner project={project} />
+        </SectionCard>
+      ) : null}
 
       <div>
         <div className="mb-3 flex items-center justify-between">

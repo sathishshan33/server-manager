@@ -4,10 +4,13 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   normalizeExecutions,
+  normalizeManualExecutions,
   parseExecutions,
+  parseManualExecutions,
   requireRunnerExecution,
   resolveExecutionCwd,
   serializeExecutions,
+  serializeManualExecutions,
 } from '../src/modules/projects/executions.js';
 
 const tempDirectories: string[] = [];
@@ -122,5 +125,51 @@ describe('project executions', () => {
   it('rejects malformed stored pipelines', () => {
     expect(() => parseExecutions('not json')).toThrow(/valid json/i);
     expect(() => parseExecutions('[]')).toThrow(/empty or malformed/i);
+  });
+});
+
+describe('project manual executions', () => {
+  it('allows empty lists and fills ids/labels while preserving order', () => {
+    expect(normalizeManualExecutions(undefined)).toEqual([]);
+    expect(normalizeManualExecutions([])).toEqual([]);
+
+    const manual = normalizeManualExecutions([
+      { command: 'npm run migrate' },
+      { id: 'seed-id', label: 'Seed', command: 'npm run seed', workingDirectory: 'packages/db/' },
+    ]);
+
+    expect(manual).toHaveLength(2);
+    expect(manual[0]).toMatchObject({
+      label: 'Manual 1',
+      command: 'npm run migrate',
+      workingDirectory: '',
+    });
+    expect(manual[0]?.id).toBeTruthy();
+    expect(manual[1]).toEqual({
+      id: 'seed-id',
+      label: 'Seed',
+      command: 'npm run seed',
+      workingDirectory: 'packages/db',
+    });
+  });
+
+  it('rejects invalid commands and escaping working directories', () => {
+    expect(() => normalizeManualExecutions([{ command: '   ' }])).toThrow(/needs a command/i);
+    expect(() => normalizeManualExecutions([{ command: 'echo hi && whoami' }])).toThrow(
+      /metacharacters/i,
+    );
+    expect(() =>
+      normalizeManualExecutions([{ command: 'npm run seed', workingDirectory: '../outside' }]),
+    ).toThrow(/leave/i);
+  });
+
+  it('round-trips through storage and handles malformed values gracefully', () => {
+    const manual = normalizeManualExecutions([
+      { label: 'Migrate', command: 'npm run migrate' },
+    ]);
+    expect(parseManualExecutions(serializeManualExecutions(manual))).toEqual(manual);
+    expect(parseManualExecutions('')).toEqual([]);
+    expect(parseManualExecutions(null)).toEqual([]);
+    expect(parseManualExecutions('not json')).toEqual([]);
   });
 });

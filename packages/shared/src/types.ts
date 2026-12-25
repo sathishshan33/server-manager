@@ -67,6 +67,41 @@ export interface ProjectExecutionInput {
   runner?: boolean;
 }
 
+/**
+ * A manual command attached to a project. It is never executed automatically
+ * during deploy; instead, the user can run it on demand from the UI.
+ */
+export interface ProjectManualExecution {
+  id: string;
+  label: string;
+  command: string;
+  /** Optional subdirectory of the project root where the command runs. */
+  workingDirectory: string;
+}
+
+export interface ProjectManualExecutionInput {
+  /** Reused when editing an existing manual execution; generated when omitted. */
+  id?: string;
+  label?: string;
+  command: string;
+  /** Optional path relative to the project root. */
+  workingDirectory?: string;
+}
+
+export interface ManualExecutionRunResult {
+  executionId: string;
+  label: string;
+  command: string;
+  workingDirectory: string;
+  status: 'success' | 'failed';
+  exitCode: number | null;
+  durationMs: number;
+  output: string;
+  error: string | null;
+  startedAt: string;
+  completedAt: string;
+}
+
 export const PROJECT_DEPENDENCY_KINDS = ['project', 'systemd'] as const;
 export type ProjectDependencyKind = (typeof PROJECT_DEPENDENCY_KINDS)[number];
 
@@ -111,6 +146,8 @@ export interface ProjectDto {
   installDirectory: string;
   /** Ordered deploy pipeline. Exactly one entry has runner = true. */
   executions: ProjectExecution[];
+  /** On-demand commands that are run manually after deployment. */
+  manualExecutions: ProjectManualExecution[];
   /** Optional startup dependencies (other projects, systemd units, or network). */
   dependencies: ProjectDependency[];
   /** Secret values are always returned masked by the API. */
@@ -139,6 +176,8 @@ export interface ProjectRuntime {
   uptimeSeconds: number | null;
   cpuPercent: number;
   memoryBytes: number;
+  /** Total size of the project directory on disk in bytes, or null if not yet measured. */
+  diskBytes: number | null;
   processCount: number;
   restartCount: number;
   lastExitCode: number | null;
@@ -377,6 +416,8 @@ export interface ProjectCreateInput {
   installDirectory?: string;
   /** Ordered pipeline; exactly one entry must be the runner. */
   executions: ProjectExecutionInput[];
+  /** Optional on-demand manual executions. */
+  manualExecutions?: ProjectManualExecutionInput[];
   /** Optional startup dependencies. */
   dependencies?: ProjectDependencyInput[];
   environmentVariables?: Record<string, string>;
@@ -992,8 +1033,15 @@ export interface ProjectGroupDto {
   name: string;
   description: string | null;
   projectIds: string[];
+  /** Manual position in the Groups view; lower values render first. */
+  sortOrder: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ProjectGroupListReorderInput {
+  /** Complete ordered list of group ids. */
+  ids: string[];
 }
 
 export interface ProjectGroupInput {

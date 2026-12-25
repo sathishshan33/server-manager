@@ -45,6 +45,7 @@ export interface ProcessRuntimeInternal {
   command: string | null;
   cpuPercent: number;
   memoryBytes: number;
+  diskBytes: number | null;
   processCount: number;
   restartCount: number;
   autoRestartAttempts: number;
@@ -78,6 +79,7 @@ function defaultRuntime(project: ProjectRow): ProcessRuntimeInternal {
     command: null,
     cpuPercent: 0,
     memoryBytes: 0,
+    diskBytes: null,
     processCount: 0,
     restartCount: 0,
     autoRestartAttempts: 0,
@@ -105,6 +107,7 @@ export function toProjectRuntime(runtime: ProcessRuntimeInternal): ProjectRuntim
         : null,
     cpuPercent: runtime.cpuPercent,
     memoryBytes: runtime.memoryBytes,
+    diskBytes: runtime.diskBytes,
     processCount: runtime.processCount,
     restartCount: runtime.restartCount,
     lastExitCode: runtime.lastExitCode,
@@ -141,6 +144,7 @@ export class ProcessManager {
         uptimeSeconds: null,
         cpuPercent: 0,
         memoryBytes: 0,
+        diskBytes: null,
         processCount: 0,
         restartCount: 0,
         lastExitCode: null,
@@ -857,6 +861,12 @@ export class ProcessManager {
     runtime.cpuPercent = metrics.cpuPercent;
     runtime.memoryBytes = metrics.memoryBytes;
     runtime.processCount = metrics.processCount;
+  }
+
+  updateDiskUsage(projectId: string, diskBytes: number | null): void {
+    const runtime = this.runtimes.get(projectId);
+    if (!runtime) return;
+    runtime.diskBytes = diskBytes;
   }
 
   private async onExit(

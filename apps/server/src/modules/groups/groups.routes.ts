@@ -26,6 +26,12 @@ const reorderSchema = z
   })
   .strict();
 
+const reorderGroupsSchema = z
+  .object({
+    ids: z.array(z.string().uuid()).max(10_000),
+  })
+  .strict();
+
 const idParamSchema = z.object({
   id: z.string().uuid(),
 });
@@ -34,6 +40,11 @@ export async function registerGroupRoutes(app: FastifyInstance): Promise<void> {
   const service = new GroupsService(app.projectsService);
 
   app.get('/api/groups', { preHandler: requireAuth }, async () => service.list());
+
+  app.put('/api/groups/order', { preHandler: requireAuth }, async (request) => {
+    const input = parseInput(reorderGroupsSchema, request.body, 'Group order');
+    return service.reorderGroups(input.ids);
+  });
 
   app.post(
     '/api/groups',

@@ -1,6 +1,11 @@
 import { realpath } from 'node:fs/promises';
 import path from 'node:path';
-import type { ProjectExecution, ProjectExecutionInput } from '@server-manager/shared';
+import type {
+  ProjectExecution,
+  ProjectExecutionInput,
+  ProjectManualExecution,
+  ProjectManualExecutionInput,
+} from '@server-manager/shared';
 import { assertValidCommand } from '../../lib/command.js';
 import { newId } from '../../lib/crypto.js';
 import { AppError, ValidationError } from '../../lib/errors.js';
@@ -163,4 +168,75 @@ export function requireRunnerExecution(
     );
   }
   return runner;
+}
+
+/**
+ * Validate optional manual executions (never run on deploy; triggered on demand).
+ */
+export function normalizeManualExecutions(
+  input?: ProjectManualExecutionInput[],
+): ProjectManualExecution[] {
+  if (!input || input.length === 0) return [];
+  if (!Array.isArray(input)) {
+    throw new ValidationError('Manual executions must be an array');
+  }
+  if (input.length > MAX_EXECUTIONS) {
+    throw new ValidationError(`A project can have at most ${MAX_EXECUTIONS} manual executions`);
+  }
+
+  const seenIds = new Set<string>();
+  return input.map((entry, index) => {
+    const label = (entry.label ?? '').trim() || `Manual ${index + 1}`;
+    if (label.length > 120) {
+      throw new ValidationError('Manual execution labels must be 120 characters or fewer');
+    }
+    const command = entry.command.trim();
+    if (!command) {
+      throw new ValidationError(`Manual execution "${label}" needs a command`);
+    }
+    assertValidCommand(command, `Manual execution "${label}"`);
+    const workingDirectory = normalizeWorkingDirectory(entry.workingDirectory);
+
+    let id = (entry.id ?? '').trim() || newId();
+    if (seenIds.has(id)) id = newId();
+    seenIds.add(id);
+
+    return { id, label, command, workingDirectory };
+  });
+}
+
+export function serializeManualExecutions(executions: ProjectManualExecution[]): string {
+  return JSON.stringify(executions);
+}
+
+/**
+ * Parse persisted manual executions. Gracefully returns [] if empty/null/malformed.
+ */
+export function parseManualExecutions(raw: string | null | undefined): ProjectManualExecution[] {
+  if (!raw || !raw.trim()) return [];
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(value)) return [];
+
+  const result: ProjectManualExecution[] = [];
+  for (let index = 0; index < value.length; index += 1) {
+    const entry = value[index];
+    if (!entry || typeof entry !== 'object') continue;
+    const record = entry as Record<string, unknown>;
+    const command = typeof record.command === 'string' ? record.command.trim() : '';
+    if (!command) continue;
+    const id = typeof record.id === 'string' && record.id.trim() ? record.id : newId();
+    const label =
+      typeof record.label === 'string' && record.label.trim()
+        ? record.label.trim()
+        : `Manual ${index + 1}`;
+    const workingDirectory =
+      typeof record.workingDirectory === 'string' ? record.workingDirectory : '';
+    result.push({ id, label, command, workingDirectory });
+  }
+  return result;
 }

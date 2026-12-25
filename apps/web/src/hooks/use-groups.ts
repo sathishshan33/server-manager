@@ -18,7 +18,7 @@ export function useCreateProjectGroup() {
     mutationFn: (payload: ProjectGroupInput) => api.groups.create(payload),
     onSuccess: (group) => {
       queryClient.setQueryData<ProjectGroupDto[]>(GROUPS_QUERY_KEY, (current) =>
-        current ? [...current, group].sort((a, b) => a.name.localeCompare(b.name)) : [group],
+        current ? [...current, group] : [group],
       );
       toast.success(`Group "${group.name}" created`);
     },
@@ -35,16 +35,53 @@ export function useUpdateProjectGroup() {
       api.groups.update(id, payload),
     onSuccess: (group) => {
       queryClient.setQueryData<ProjectGroupDto[]>(GROUPS_QUERY_KEY, (current) =>
-        current
-          ? current
-              .map((g) => (g.id === group.id ? group : g))
-              .sort((a, b) => a.name.localeCompare(b.name))
-          : [group],
+        current ? current.map((g) => (g.id === group.id ? group : g)) : [group],
       );
       toast.success(`Group "${group.name}" updated`);
     },
     onError: (err: unknown) => {
       toast.error(err instanceof Error ? err.message : 'Failed to update group');
+    },
+  });
+}
+
+function orderGroups(groups: ProjectGroupDto[], ids: string[]): ProjectGroupDto[] {
+  const byId = new Map(groups.map((group) => [group.id, group]));
+  const ordered: ProjectGroupDto[] = [];
+  for (const id of ids) {
+    const group = byId.get(id);
+    if (group) ordered.push(group);
+  }
+  const known = new Set(ids);
+  for (const group of groups) {
+    if (!known.has(group.id)) ordered.push(group);
+  }
+  return ordered;
+}
+
+export function useReorderProjectGroups() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (ids: string[]) => api.groups.reorderList(ids),
+    onMutate: async (ids) => {
+      await queryClient.cancelQueries({ queryKey: GROUPS_QUERY_KEY });
+      const previousGroups = queryClient.getQueryData<ProjectGroupDto[]>(GROUPS_QUERY_KEY);
+      queryClient.setQueryData<ProjectGroupDto[]>(GROUPS_QUERY_KEY, (current) =>
+        current ? orderGroups(current, ids) : current,
+      );
+      return { previousGroups };
+    },
+    onError: (err: unknown, _ids, context) => {
+      if (context?.previousGroups) {
+        queryClient.setQueryData(GROUPS_QUERY_KEY, context.previousGroups);
+      }
+      toast.error(err instanceof Error ? err.message : 'Could not save group order');
+    },
+    onSuccess: (groups) => {
+      queryClient.setQueryData(GROUPS_QUERY_KEY, groups);
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY });
     },
   });
 }

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { ProjectDto } from '@server-manager/shared';
 import { DeploymentStatusBadge } from '@/components/deployments/deployment-status';
+import { ManualExecutionsRunner } from '@/components/projects/manual-executions-runner';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useProjectDeployments } from '@/hooks/use-queries';
@@ -157,6 +158,14 @@ export function ProjectOverviewTab({
                   ))}
                 </div>
               </div>
+              {project.manualExecutions?.length > 0 ? (
+                <div className="sm:col-span-2">
+                  <div className="mb-1.5 text-[9px] uppercase tracking-[0.07em] text-subtle">
+                    Manual Executions
+                  </div>
+                  <ManualExecutionsRunner project={project} />
+                </div>
+              ) : null}
             </CardContent>
           </Card>
         </div>

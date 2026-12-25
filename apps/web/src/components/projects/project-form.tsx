@@ -15,6 +15,7 @@ import type {
   ProjectDependencyKind,
   ProjectDto,
   ProjectExecutionInput,
+  ProjectManualExecutionInput,
   ProjectSourceType,
   RestartPolicy,
 } from '@server-manager/shared';
@@ -40,6 +41,13 @@ interface ExecutionRow {
   runner: boolean;
 }
 
+interface ManualExecutionRow {
+  id: string;
+  label: string;
+  command: string;
+  workingDirectory: string;
+}
+
 interface DependencyRow {
   id: string;
   kind: ProjectDependencyKind;
@@ -54,6 +62,7 @@ interface ProjectFormValue {
   branch: string;
   installDirectory: string;
   executions: ExecutionRow[];
+  manualExecutions: ManualExecutionRow[];
   dependencies: DependencyRow[];
   port: string;
   environmentVariables: Record<string, string>;
@@ -82,6 +91,12 @@ function projectToValue(project?: ProjectDto): ProjectFormValue {
     installDirectory: project?.installDirectory ?? '',
     executions: project
       ? project.executions.map((execution) => ({
+          ...execution,
+          workingDirectory: execution.workingDirectory ?? '',
+        }))
+      : [],
+    manualExecutions: project?.manualExecutions
+      ? project.manualExecutions.map((execution) => ({
           ...execution,
           workingDirectory: execution.workingDirectory ?? '',
         }))
@@ -194,6 +209,49 @@ export function ProjectForm({
     });
   };
 
+  const updateManualExecution = (index: number, patch: Partial<ManualExecutionRow>) => {
+    setValues((current) => ({
+      ...current,
+      manualExecutions: current.manualExecutions.map((execution, entryIndex) =>
+        entryIndex === index ? { ...execution, ...patch } : execution,
+      ),
+    }));
+  };
+
+  const addManualExecution = () => {
+    setValues((current) => ({
+      ...current,
+      manualExecutions: [
+        ...current.manualExecutions,
+        {
+          id: newExecutionId(),
+          label: '',
+          command: '',
+          workingDirectory: '',
+        },
+      ],
+    }));
+  };
+
+  const removeManualExecution = (index: number) => {
+    setValues((current) => ({
+      ...current,
+      manualExecutions: current.manualExecutions.filter((_, entryIndex) => entryIndex !== index),
+    }));
+  };
+
+  const moveManualExecution = (index: number, delta: -1 | 1) => {
+    setValues((current) => {
+      const target = index + delta;
+      if (target < 0 || target >= current.manualExecutions.length) return current;
+      const manualExecutions = [...current.manualExecutions];
+      const [execution] = manualExecutions.splice(index, 1);
+      if (!execution) return current;
+      manualExecutions.splice(target, 0, execution);
+      return { ...current, manualExecutions };
+    });
+  };
+
   const addDependency = (kind: ProjectDependencyKind = 'systemd') => {
     setValues((current) => ({
       ...current,
@@ -247,6 +305,9 @@ export function ProjectForm({
     if (values.executions.filter((execution) => execution.runner).length !== 1) {
       return setError('Mark exactly one execution as the runner.');
     }
+    if (values.manualExecutions.some((execution) => !execution.command.trim())) {
+      return setError('Every manual execution needs a command.');
+    }
     for (const dep of values.dependencies) {
       if (dep.kind === 'project' && !dep.target.trim()) {
         return setError('Select a target project for every project dependency.');
@@ -272,6 +333,14 @@ export function ProjectForm({
       workingDirectory: execution.workingDirectory.trim() || undefined,
       runner: execution.runner,
     }));
+    const manualExecutions: ProjectManualExecutionInput[] = values.manualExecutions.map(
+      (execution) => ({
+        id: execution.id,
+        label: execution.label.trim() || undefined,
+        command: execution.command.trim(),
+        workingDirectory: execution.workingDirectory.trim() || undefined,
+      }),
+    );
     const dependencies: ProjectDependencyInput[] = values.dependencies.map((dep) => ({
       id: dep.id,
       kind: dep.kind,
@@ -287,6 +356,7 @@ export function ProjectForm({
         values.sourceType === 'git' ? values.branch.trim() || 'main' : 'local',
       installDirectory: values.installDirectory.trim() || undefined,
       executions,
+      manualExecutions,
       dependencies,
       environmentVariables,
       port,
@@ -541,6 +611,102 @@ export function ProjectForm({
           <Button type="button" variant="outline" size="sm" onClick={addExecution}>
             <Plus className="h-3.5 w-3.5" />
             Add execution
+          </Button>
+        </div>
+      </SectionCard>
+
+      <SectionCard
+        title="Manual Executions"
+        description="Optional commands you can trigger manually after deployment by clicking Run next to each item. Never run automatically on deploy."
+      >
+        <div className="space-y-2">
+          {values.manualExecutions.length === 0 ? (
+            <div className="rounded-md border border-dashed border-line px-4 py-5 text-center text-[11.5px] text-subtle">
+              No manual executions configured. Add commands like migrations, seeds, or cache clears.
+            </div>
+          ) : (
+            values.manualExecutions.map((execution, index) => (
+              <div
+                key={execution.id}
+                className="rounded-md border border-line bg-white/[0.012] p-2.5 transition-colors"
+              >
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
+                  <div className="flex shrink-0 items-center gap-0.5 sm:pt-0.5">
+                    <button
+                      type="button"
+                      aria-label={`Move manual execution ${index + 1} up`}
+                      disabled={index === 0}
+                      onClick={() => moveManualExecution(index, -1)}
+                      className="grid h-6 w-5 place-items-center rounded text-subtle/70 transition-colors hover:bg-white/[0.06] hover:text-muted disabled:pointer-events-none disabled:opacity-25"
+                    >
+                      <ChevronUp className="h-3 w-3" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Move manual execution ${index + 1} down`}
+                      disabled={index === values.manualExecutions.length - 1}
+                      onClick={() => moveManualExecution(index, 1)}
+                      className="grid h-6 w-5 place-items-center rounded text-subtle/70 transition-colors hover:bg-white/[0.06] hover:text-muted disabled:pointer-events-none disabled:opacity-25"
+                    >
+                      <ChevronDown className="h-3 w-3" />
+                    </button>
+                    <span className="w-5 text-center font-mono text-[9px] text-subtle/80">
+                      {String(index + 1).padStart(2, '0')}
+                    </span>
+                  </div>
+                  <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-[140px_minmax(0,1fr)]">
+                    <Input
+                      aria-label={`Manual execution ${index + 1} label`}
+                      value={execution.label}
+                      onChange={(event) =>
+                        updateManualExecution(index, { label: event.target.value })
+                      }
+                      placeholder="Label"
+                      className="text-[12px]"
+                    />
+                    <Input
+                      aria-label={`Manual execution ${index + 1} command`}
+                      value={execution.command}
+                      onChange={(event) =>
+                        updateManualExecution(index, { command: event.target.value })
+                      }
+                      placeholder="npm run db:migrate"
+                      spellCheck={false}
+                      className="font-mono text-[12px]"
+                    />
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 shrink-0"
+                      onClick={() => removeManualExecution(index)}
+                      aria-label={`Remove manual execution ${index + 1}`}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                </div>
+                <div className="mt-2 space-y-1 sm:pl-[74px]">
+                  <div className="text-[8.5px] uppercase tracking-[0.08em] text-subtle">
+                    Working directory
+                  </div>
+                  <ExecutionDirectoryPicker
+                    basePath={values.installDirectory}
+                    value={execution.workingDirectory}
+                    onChange={(value) =>
+                      updateManualExecution(index, { workingDirectory: value })
+                    }
+                    scope={values.sourceType === 'local' ? 'local' : 'git'}
+                  />
+                </div>
+              </div>
+            ))
+          )}
+          <Button type="button" variant="outline" size="sm" onClick={addManualExecution}>
+            <Plus className="h-3.5 w-3.5" />
+            Add manual execution
           </Button>
         </div>
       </SectionCard>

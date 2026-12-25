@@ -1,14 +1,17 @@
 import os from 'node:os';
 import type { ManagerSettings, SystemMetrics } from '@server-manager/shared';
+import { measureDirectoryBytes } from '../../lib/disk-usage.js';
 import { logger } from '../../lib/logger.js';
 import { LinuxProcessSampler, systemMetrics } from '../../lib/process-metrics.js';
 import { LogManager } from '../logs/log-manager.js';
 import { ProcessManager } from '../processes/process-manager.js';
+import { listProjectRows } from '../projects/projects.repository.js';
 import { insertSamples } from './metrics.repository.js';
 import { deleteSamplesOlderThan } from './metrics.repository.js';
 
 const SAMPLE_INTERVAL_MS = 2_000;
 const PERSIST_EVERY_N_SAMPLES = 8; // ~16 seconds
+const DISK_SCAN_INTERVAL_MS = 60_000; // 1 minute
 
 export class ResourceMonitor {
   private readonly sampler = new LinuxProcessSampler();
@@ -17,6 +20,8 @@ export class ResourceMonitor {
   private samplesSincePersist = 0;
   private lastSystem: SystemMetrics;
   private lastCleanup = 0;
+  private lastDiskScan = 0;
+  private scanningDisk = false;
   private previousDaemonCpu = process.cpuUsage();
   private previousDaemonCpuAt = Date.now();
   private daemonMetrics = {
@@ -123,11 +128,41 @@ export class ResourceMonitor {
     return this.lastSystem;
   }
 
+  async refreshProjectDiskUsage(projectId: string, directory: string): Promise<number | null> {
+    try {
+      const bytes = await measureDirectoryBytes(directory);
+      this.processes.updateDiskUsage(projectId, bytes);
+      return bytes;
+    } catch (error) {
+      logger.debug({ err: error, projectId, directory }, 'failed to measure project disk usage');
+      return null;
+    }
+  }
+
+  private async scanAllProjectDiskUsage(): Promise<void> {
+    if (this.scanningDisk) return;
+    this.scanningDisk = true;
+    try {
+      const rows = await listProjectRows();
+      for (const row of rows) {
+        await this.refreshProjectDiskUsage(row.id, row.installDirectory);
+      }
+    } catch (error) {
+      logger.debug({ err: error }, 'project disk usage scan failed');
+    } finally {
+      this.scanningDisk = false;
+    }
+  }
+
   private async tick(): Promise<void> {
     if (this.sampling) return;
     this.sampling = true;
     try {
       await this.sampleNow();
+      if (Date.now() - this.lastDiskScan >= DISK_SCAN_INTERVAL_MS) {
+        this.lastDiskScan = Date.now();
+        void this.scanAllProjectDiskUsage();
+      }
       if (Date.now() - this.lastCleanup > 60 * 60 * 1000) {
         this.lastCleanup = Date.now();
         const cutoff = new Date(

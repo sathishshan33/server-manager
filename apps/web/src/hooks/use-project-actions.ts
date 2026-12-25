@@ -207,6 +207,27 @@ export function useReorderProjects() {
   });
 }
 
+export function useRunManualExecution() {
+  return useMutation({
+    mutationFn: ({ projectId, executionId }: { projectId: string; executionId: string }) =>
+      api.projects.runManualExecution(projectId, executionId),
+    onSuccess: (result) => {
+      if (result.status === 'success') {
+        toast.success(`"${result.label}" finished`, {
+          description: `Completed in ${(result.durationMs / 1000).toFixed(1)}s`,
+        });
+      } else {
+        toast.error(`"${result.label}" failed`, {
+          description: result.error ?? `Exit code ${result.exitCode ?? 'unknown'}`,
+        });
+      }
+    },
+    onError: (error) => {
+      toast.error('Manual execution failed', { description: getErrorMessage(error) });
+    },
+  });
+}
+
 export function useUpdateSettings() {
   const queryClient = useQueryClient();
   return useMutation({

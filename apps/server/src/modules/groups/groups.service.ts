@@ -15,7 +15,9 @@ import {
   findGroupRow,
   insertGroupWithMembers,
   listGroupRows,
+  nextGroupSortOrder,
   reorderGroupMemberRows,
+  reorderGroupRows,
   updateGroupWithMembers,
   type GroupWithMembers,
 } from './groups.repository.js';
@@ -37,6 +39,7 @@ export class GroupsService {
       name: entry.group.name,
       description: entry.group.description ?? null,
       projectIds: entry.members.map((m) => m.projectId),
+      sortOrder: entry.group.sortOrder,
       createdAt: entry.group.createdAt.toISOString(),
       updatedAt: entry.group.updatedAt.toISOString(),
     };
@@ -77,8 +80,28 @@ export class GroupsService {
     const id = newId();
     const description = input.description?.trim() || null;
 
-    await insertGroupWithMembers({ id, name, description, projectIds });
+    const sortOrder = await nextGroupSortOrder();
+    await insertGroupWithMembers({ id, name, description, projectIds, sortOrder });
     return this.get(id);
+  }
+
+  /**
+   * Persist a complete manual ordering of groups.
+   */
+  async reorderGroups(ids: string[]): Promise<ProjectGroupDto[]> {
+    const rows = await listGroupRows();
+    if (ids.length !== rows.length) {
+      throw new ConflictError('Group list changed while sorting. Refresh and try again.');
+    }
+    if (new Set(ids).size !== ids.length) {
+      throw new ValidationError('Group order contains duplicate entries');
+    }
+    const knownIds = new Set(rows.map((entry) => entry.group.id));
+    if (ids.some((id) => !knownIds.has(id))) {
+      throw new ValidationError('Group order contains an unknown group');
+    }
+    await reorderGroupRows(ids);
+    return this.list();
   }
 
   async update(id: string, input: Partial<ProjectGroupInput>): Promise<ProjectGroupDto> {

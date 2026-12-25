@@ -8,6 +8,7 @@ import {
   FolderOpen,
   GitBranch,
   GripVertical,
+  HardDrive,
   LayoutGrid,
   List,
   MemoryStick,
@@ -377,7 +378,7 @@ function ProjectCard({
         )}
       </div>
 
-      <div className="mt-3 grid grid-cols-3 divide-x divide-line/60 rounded-md border border-line/70 bg-[#0a0c0f]/60">
+      <div className="mt-3 grid grid-cols-2 divide-x divide-y divide-line/60 rounded-md border border-line/70 bg-[#0a0c0f]/60 sm:grid-cols-4 sm:divide-y-0">
         <div className="px-2.5 py-2">
           <div className="flex items-center gap-1 text-[8.5px] uppercase tracking-[0.05em] text-subtle">
             <Cpu className="h-2.5 w-2.5" /> CPU
@@ -392,6 +393,14 @@ function ProjectCard({
           </div>
           <div className="mt-1 font-mono text-[10.5px] text-muted">
             {formatBytes(project.runtime.memoryBytes)}
+          </div>
+        </div>
+        <div className="px-2.5 py-2">
+          <div className="flex items-center gap-1 text-[8.5px] uppercase tracking-[0.05em] text-subtle">
+            <HardDrive className="h-2.5 w-2.5" /> Disk
+          </div>
+          <div className="mt-1 font-mono text-[10.5px] text-muted">
+            {project.runtime.diskBytes !== null ? formatBytes(project.runtime.diskBytes) : '-'}
           </div>
         </div>
         <div className="px-2.5 py-2">
@@ -507,7 +516,7 @@ function ProjectTable({
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[820px] text-left">
+        <table className="w-full min-w-[908px] text-left">
           <thead>
             <tr className="border-b border-line/60 text-[9.5px] uppercase tracking-[0.08em] text-subtle">
               <th className="w-[104px] whitespace-nowrap px-3 py-2.5 font-medium">Order</th>
@@ -516,6 +525,7 @@ function ProjectTable({
               <th className="w-[70px] whitespace-nowrap px-3 py-2.5 font-medium">PID</th>
               <th className="w-[64px] whitespace-nowrap px-3 py-2.5 font-medium">CPU</th>
               <th className="w-[88px] whitespace-nowrap px-3 py-2.5 font-medium">Memory</th>
+              <th className="w-[88px] whitespace-nowrap px-3 py-2.5 font-medium">Disk</th>
               <th className="w-[110px] whitespace-nowrap px-3 py-2.5 font-medium">Deployed</th>
               <th className="w-[172px] whitespace-nowrap px-3 py-2.5 text-right font-medium">
                 Actions
@@ -672,6 +682,16 @@ function ProjectTable({
                     )}
                   >
                     {formatBytes(project.runtime.memoryBytes)}
+                  </td>
+                  <td
+                    className={cn(
+                      'px-3 py-2.5 font-mono text-[10px] text-muted',
+                      indicatorClass,
+                    )}
+                  >
+                    {project.runtime.diskBytes !== null
+                      ? formatBytes(project.runtime.diskBytes)
+                      : '-'}
                   </td>
                   <td
                     className={cn(

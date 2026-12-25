@@ -2,7 +2,10 @@ import * as React from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  ChevronDown,
+  ChevronUp,
   FolderKanban,
+  GripVertical,
   Pencil,
   Play,
   Plus,
@@ -41,10 +44,11 @@ import {
   useDeleteProjectGroup,
   useGroupLifecycleAction,
   useProjectGroups,
+  useReorderProjectGroups,
   useUpdateProjectGroup,
 } from '@/hooks/use-groups';
 import { useProjects } from '@/hooks/use-queries';
-import { formatBytes, formatCpu } from '@/lib/utils';
+import { cn, formatBytes, formatCpu } from '@/lib/utils';
 
 function swapAt(ids: string[], index: number, delta: -1 | 1): string[] {
   const next = [...ids];
@@ -65,6 +69,13 @@ export function GroupsPanel() {
   const updateMutation = useUpdateProjectGroup();
   const deleteMutation = useDeleteProjectGroup();
   const lifecycleMutation = useGroupLifecycleAction();
+  const reorderGroupsMutation = useReorderProjectGroups();
+
+  const [draggingId, setDraggingId] = React.useState<string | null>(null);
+  const [dropTarget, setDropTarget] = React.useState<{
+    id: string;
+    edge: 'before' | 'after';
+  } | null>(null);
 
   const [modalOpen, setModalOpen] = React.useState(false);
   const [editingGroup, setEditingGroup] = React.useState<ProjectGroupDto | null>(null);
@@ -125,7 +136,13 @@ export function GroupsPanel() {
     createMutation.isPending ||
     updateMutation.isPending ||
     deleteMutation.isPending ||
-    lifecycleMutation.isPending;
+    lifecycleMutation.isPending ||
+    reorderGroupsMutation.isPending;
+
+  const resetDrag = React.useCallback(() => {
+    setDraggingId(null);
+    setDropTarget(null);
+  }, []);
 
   if (groupsQuery.isPending) {
     return (
@@ -137,6 +154,59 @@ export function GroupsPanel() {
   }
 
   const groups = groupsQuery.data ?? [];
+  const groupIds = groups.map((g) => g.id);
+
+  const startDrag = (event: React.DragEvent, id: string) => {
+    if (reorderGroupsMutation.isPending) {
+      event.preventDefault();
+      return;
+    }
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', id);
+    setDraggingId(id);
+    setDropTarget(null);
+  };
+
+  const dragOver = (event: React.DragEvent, id: string) => {
+    if (reorderGroupsMutation.isPending || !draggingId || draggingId === id) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    const rect = event.currentTarget.getBoundingClientRect();
+    const edge: 'before' | 'after' =
+      event.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+    setDropTarget((current) =>
+      current?.id === id && current.edge === edge ? current : { id, edge },
+    );
+  };
+
+  const drop = (event: React.DragEvent, id: string) => {
+    event.preventDefault();
+    if (reorderGroupsMutation.isPending || !draggingId || draggingId === id) {
+      resetDrag();
+      return;
+    }
+    const edge = dropTarget?.id === id ? dropTarget.edge : 'before';
+    const next = groupIds.filter((gid) => gid !== draggingId);
+    const targetIndex = next.indexOf(id);
+    if (targetIndex < 0) {
+      resetDrag();
+      return;
+    }
+    next.splice(edge === 'after' ? targetIndex + 1 : targetIndex, 0, draggingId);
+    reorderGroupsMutation.mutate(next);
+    resetDrag();
+  };
+
+  const moveBy = (id: string, delta: -1 | 1) => {
+    if (reorderGroupsMutation.isPending) return;
+    const from = groupIds.indexOf(id);
+    const to = from + delta;
+    if (from < 0 || to < 0 || to >= groupIds.length) return;
+    const next = [...groupIds];
+    next.splice(from, 1);
+    next.splice(to, 0, id);
+    reorderGroupsMutation.mutate(next);
+  };
 
   return (
     <div className="space-y-4">
@@ -169,22 +239,33 @@ export function GroupsPanel() {
         </div>
       ) : (
         <div className="overflow-hidden rounded-lg border border-line bg-panel/70">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line/70 px-4 py-2.5">
+            <div className="flex items-center gap-1.5 text-[10px] text-subtle">
+              <GripVertical className="h-3 w-3" />
+              Drag rows (or use ↑ / ↓) to reorder groups.
+            </div>
+            <span className="font-mono text-[9px] text-subtle" aria-live="polite">
+              {reorderGroupsMutation.isPending ? 'Saving order…' : ''}
+            </span>
+          </div>
           <div className="overflow-x-auto">
-            <table className="w-full table-fixed border-collapse text-left">
+            <table className="w-full min-w-[1000px] table-fixed border-collapse text-left">
               <thead>
                 <tr className="border-b border-line font-mono text-[9.5px] uppercase tracking-[0.08em] text-subtle">
-                  <th className="w-[260px] whitespace-nowrap px-3 py-2.5 font-medium">Group</th>
+                  <th className="w-[104px] whitespace-nowrap px-3 py-2.5 font-medium">Order</th>
+                  <th className="w-[240px] whitespace-nowrap px-3 py-2.5 font-medium">Group</th>
                   <th className="w-[120px] whitespace-nowrap px-3 py-2.5 font-medium">Projects</th>
-                  <th className="w-[110px] whitespace-nowrap px-3 py-2.5 font-medium">Status</th>
+                  <th className="w-[100px] whitespace-nowrap px-3 py-2.5 font-medium">Status</th>
                   <th className="w-[90px] whitespace-nowrap px-3 py-2.5 font-medium">Total CPU</th>
-                  <th className="w-[100px] whitespace-nowrap px-3 py-2.5 font-medium">Total RAM</th>
+                  <th className="w-[96px] whitespace-nowrap px-3 py-2.5 font-medium">Total RAM</th>
+                  <th className="w-[96px] whitespace-nowrap px-3 py-2.5 font-medium">Total Disk</th>
                   <th className="w-[240px] whitespace-nowrap px-3 py-2.5 text-right font-medium">
                     Actions
                   </th>
                 </tr>
               </thead>
               <tbody>
-                {groups.map((group) => {
+                {groups.map((group, visibleIndex) => {
                   const members = group.projectIds
                     .map((id) => projectsById.get(id))
                     .filter((p): p is ProjectDto => Boolean(p));
@@ -199,6 +280,19 @@ export function GroupsPanel() {
                     (sum, p) => sum + (p.runtime.memoryBytes ?? 0),
                     0,
                   );
+                  const hasDiskMeasurement = members.some((p) => p.runtime.diskBytes !== null);
+                  const totalDisk = members.reduce(
+                    (sum, p) => sum + (p.runtime.diskBytes ?? 0),
+                    0,
+                  );
+
+                  const indicator = dropTarget?.id === group.id ? dropTarget.edge : null;
+                  const indicatorClass =
+                    indicator === 'before'
+                      ? 'border-t-2 border-t-accent'
+                      : indicator === 'after'
+                        ? 'border-b-2 border-b-accent'
+                        : '';
 
                   const statusLabel =
                     members.length === 0
@@ -222,9 +316,70 @@ export function GroupsPanel() {
                     <tr
                       key={group.id}
                       onClick={() => openEditModal(group)}
-                      className="table-row-hover cursor-pointer border-b border-line/50 last:border-b-0"
+                      onDragOver={(event) => dragOver(event, group.id)}
+                      onDrop={(event) => drop(event, group.id)}
+                      className={cn(
+                        'table-row-hover cursor-pointer border-b border-line/50 last:border-b-0',
+                        draggingId === group.id && 'opacity-40',
+                        indicator === 'before' && 'bg-accent/[0.045]',
+                        indicator === 'after' && 'bg-accent/[0.045]',
+                      )}
                     >
-                      <td className="px-3 py-2.5">
+                      <td
+                        onClick={(event) => event.stopPropagation()}
+                        className={cn('px-3 py-2.5', indicatorClass)}
+                      >
+                        <div className="flex items-center gap-0.5">
+                          <span
+                            role="button"
+                            tabIndex={0}
+                            draggable={!reorderGroupsMutation.isPending}
+                            aria-label={`Reorder ${group.name}. Drag, or focus and press arrow up or down.`}
+                            title="Drag to reorder, or use ↑ / ↓"
+                            onDragStart={(event) => startDrag(event, group.id)}
+                            onDragEnd={resetDrag}
+                            onKeyDown={(event) => {
+                              if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+                              event.preventDefault();
+                              event.stopPropagation();
+                              moveBy(group.id, event.key === 'ArrowUp' ? -1 : 1);
+                            }}
+                            className={cn(
+                              'grid h-6 w-5 place-items-center rounded text-subtle transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60',
+                              reorderGroupsMutation.isPending
+                                ? 'cursor-not-allowed opacity-40'
+                                : 'cursor-grab hover:bg-white/[0.06] hover:text-muted active:cursor-grabbing',
+                            )}
+                          >
+                            <GripVertical className="h-3.5 w-3.5" />
+                          </span>
+                          <span className="w-4 text-center font-mono text-[9px] text-subtle/80">
+                            {(visibleIndex + 1).toString().padStart(2, '0')}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label={`Move ${group.name} up`}
+                            disabled={reorderGroupsMutation.isPending || visibleIndex === 0}
+                            onClick={() => moveBy(group.id, -1)}
+                            className="grid h-6 w-5 place-items-center rounded text-subtle/70 transition-colors hover:bg-white/[0.06] hover:text-muted disabled:pointer-events-none disabled:opacity-25"
+                          >
+                            <ChevronUp className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Move ${group.name} down`}
+                            disabled={
+                              reorderGroupsMutation.isPending || visibleIndex === groupIds.length - 1
+                            }
+                            onClick={() => moveBy(group.id, 1)}
+                            className="grid h-6 w-5 place-items-center rounded text-subtle/70 transition-colors hover:bg-white/[0.06] hover:text-muted disabled:pointer-events-none disabled:opacity-25"
+                          >
+                            <ChevronDown className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </td>
+
+                      <td className={cn('px-3 py-2.5', indicatorClass)}>
                         <div className="flex min-w-0 items-center gap-2.5">
                           <div className="grid h-7 w-7 shrink-0 place-items-center rounded-md border border-line bg-elevated font-mono text-[9px] font-medium uppercase text-muted">
                             {group.name.slice(0, 2)}
@@ -242,24 +397,28 @@ export function GroupsPanel() {
                         </div>
                       </td>
 
-                      <td className="px-3 py-2.5 font-mono text-[11px] text-muted">
+                      <td className={cn('px-3 py-2.5 font-mono text-[11px] text-muted', indicatorClass)}>
                         {runningCount} / {members.length} running
                       </td>
 
-                      <td className="px-3 py-2.5">
+                      <td className={cn('px-3 py-2.5', indicatorClass)}>
                         <Badge className={statusTone}>{statusLabel}</Badge>
                       </td>
 
-                      <td className="px-3 py-2.5 font-mono text-[11px] text-ink">
+                      <td className={cn('px-3 py-2.5 font-mono text-[11px] text-ink', indicatorClass)}>
                         {formatCpu(Math.round(totalCpu * 10) / 10)}
                       </td>
 
-                      <td className="px-3 py-2.5 font-mono text-[11px] text-ink">
+                      <td className={cn('px-3 py-2.5 font-mono text-[11px] text-ink', indicatorClass)}>
                         {formatBytes(totalMemory)}
                       </td>
 
+                      <td className={cn('px-3 py-2.5 font-mono text-[11px] text-ink', indicatorClass)}>
+                        {hasDiskMeasurement ? formatBytes(totalDisk) : '-'}
+                      </td>
+
                       <td
-                        className="px-3 py-2.5 text-right"
+                        className={cn('px-3 py-2.5 text-right', indicatorClass)}
                         onClick={(e) => e.stopPropagation()}
                       >
                         <div className="inline-flex items-center gap-1">

@@ -7,6 +7,7 @@ import type {
   LogsResponse,
   MaintenanceRunResult,
   ManagerSettings,
+  ManualExecutionRunResult,
   OverviewResponse,
   ProjectCreateInput,
   ProjectDto,
@@ -185,6 +186,14 @@ export const api = {
         method: 'POST',
         body: jsonBody(input),
       }),
+    runManualExecution: (id: string, executionId: string) =>
+      request<ManualExecutionRunResult>(
+        `/api/projects/${id}/manual-executions/${executionId}/run`,
+        {
+          method: 'POST',
+          body: jsonBody({}),
+        },
+      ),
     deployments: (id: string) =>
       request<DeploymentDto[]>(`/api/projects/${id}/deployments`),
     readme: (id: string) => request<ProjectReadmeResponse>(`/api/projects/${id}/readme`),
@@ -434,6 +443,11 @@ export const api = {
   },
   groups: {
     list: () => request<ProjectGroupDto[]>('/api/groups'),
+    reorderList: (ids: string[]) =>
+      request<ProjectGroupDto[]>('/api/groups/order', {
+        method: 'PUT',
+        body: jsonBody({ ids }),
+      }),
     create: (payload: ProjectGroupInput) =>
       request<ProjectGroupDto>('/api/groups', {
         method: 'POST',

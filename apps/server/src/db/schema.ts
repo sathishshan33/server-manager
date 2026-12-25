@@ -25,6 +25,8 @@ export const projects = mysqlTable(
     sourceType: mysqlEnum('source_type', ['git', 'local']).notNull().default('git'),
     /** Ordered JSON array of ProjectExecution entries. Exactly one is the runner. */
     executions: longtext('executions').notNull(),
+    /** Optional JSON array of ProjectManualExecution entries run on demand. */
+    manualExecutions: longtext('manual_executions').notNull(),
     /** Optional JSON array of ProjectDependency entries. */
     dependencies: longtext('dependencies').notNull(),
     /** AES-256-GCM encrypted JSON. Never stored or returned as plaintext. */
@@ -197,10 +199,15 @@ export const projectGroups = mysqlTable(
     id: varchar('id', { length: 36 }).primaryKey(),
     name: varchar('name', { length: 120 }).notNull(),
     description: text('description'),
+    /** Manual position in the Groups view; ties fall back to name. */
+    sortOrder: int('sort_order').notNull().default(0),
     createdAt: datetime('created_at', { fsp: 3 }).notNull().default(sql`CURRENT_TIMESTAMP(3)`),
     updatedAt: datetime('updated_at', { fsp: 3 }).notNull().default(sql`CURRENT_TIMESTAMP(3)`),
   },
-  (table) => [uniqueIndex('project_groups_name_unique').on(table.name)],
+  (table) => [
+    uniqueIndex('project_groups_name_unique').on(table.name),
+    index('project_groups_sort_order_idx').on(table.sortOrder),
+  ],
 );
 
 export const projectGroupMembers = mysqlTable(

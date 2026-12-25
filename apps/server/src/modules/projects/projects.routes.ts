@@ -28,6 +28,17 @@ const executionSchema = z
 
 const executionsSchema = z.array(executionSchema).min(1).max(50);
 
+const manualExecutionSchema = z
+  .object({
+    id: z.string().min(1).max(64).optional(),
+    label: z.string().max(120).optional(),
+    command: z.string().min(1).max(4096),
+    workingDirectory: z.string().max(4096).optional(),
+  })
+  .strict();
+
+const manualExecutionsSchema = z.array(manualExecutionSchema).max(50);
+
 const dependencySchema = z
   .object({
     id: z.string().min(1).max(64).optional(),
@@ -47,6 +58,7 @@ const createSchema = z
     branch: z.string().min(1).max(255).optional(),
     installDirectory: z.string().max(4096).optional(),
     executions: executionsSchema,
+    manualExecutions: manualExecutionsSchema.optional(),
     dependencies: dependenciesSchema.optional(),
     environmentVariables: envSchema.optional(),
     port: z.number().int().min(1).max(65535).nullable().optional(),
@@ -66,6 +78,7 @@ const updateSchema = z
     branch: z.string().min(1).max(255).optional(),
     installDirectory: z.string().min(1).max(4096).optional(),
     executions: executionsSchema.optional(),
+    manualExecutions: manualExecutionsSchema.optional(),
     dependencies: dependenciesSchema.optional(),
     environmentVariables: envSchema.optional(),
     port: z.number().int().min(1).max(65535).nullable().optional(),
@@ -287,10 +300,24 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
     const { id } = request.params as { id: string };
     const input = parseInput(deploySchema, request.body ?? {}, 'Deploy request');
     const deployment = await app.deploymentManager.deploy(id, input);
+    const row = await service.getRow(id);
+    await app.resourceMonitor.refreshProjectDiskUsage(id, row.installDirectory);
     const project = await service.get(id);
     app.realtimeHub.broadcastProject(project);
     return deployment;
   });
+
+  app.post(
+    '/api/projects/:id/manual-executions/:executionId/run',
+    {
+      preHandler: requireAuth,
+      config: { rateLimit: { max: 30, timeWindow: '1 minute' } },
+    },
+    async (request) => {
+      const { id, executionId } = request.params as { id: string; executionId: string };
+      return service.runManualExecution(id, executionId);
+    },
+  );
 
   app.get('/api/projects/:id/deployments', guard, async (request) => {
     const { id } = request.params as { id: string };

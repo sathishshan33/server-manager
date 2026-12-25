@@ -1,4 +1,4 @@
-import { asc, eq } from 'drizzle-orm';
+import { asc, eq, sql } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import {
   projectGroupMembers,
@@ -15,7 +15,10 @@ export interface GroupWithMembers {
 
 export async function listGroupRows(): Promise<GroupWithMembers[]> {
   const [groups, members] = await Promise.all([
-    db.select().from(projectGroups).orderBy(asc(projectGroups.name)),
+    db
+      .select()
+      .from(projectGroups)
+      .orderBy(asc(projectGroups.sortOrder), asc(projectGroups.name)),
     db
       .select()
       .from(projectGroupMembers)
@@ -62,11 +65,31 @@ export async function findGroupByName(name: string): Promise<ProjectGroupRow | n
   return rows[0] ?? null;
 }
 
+export async function nextGroupSortOrder(): Promise<number> {
+  const [row] = await db
+    .select({ maxSortOrder: sql<number | null>`max(${projectGroups.sortOrder})` })
+    .from(projectGroups);
+  const max = Number(row?.maxSortOrder ?? -1);
+  return Number.isFinite(max) ? max + 1 : 0;
+}
+
+export async function reorderGroupRows(ids: string[]): Promise<void> {
+  await db.transaction(async (tx) => {
+    for (const [index, id] of ids.entries()) {
+      await tx
+        .update(projectGroups)
+        .set({ sortOrder: index, updatedAt: new Date() })
+        .where(eq(projectGroups.id, id));
+    }
+  });
+}
+
 export async function insertGroupWithMembers(input: {
   id: string;
   name: string;
   description: string | null;
   projectIds: string[];
+  sortOrder: number;
 }): Promise<void> {
   const now = new Date();
   await db.transaction(async (tx) => {
@@ -74,6 +97,7 @@ export async function insertGroupWithMembers(input: {
       id: input.id,
       name: input.name,
       description: input.description,
+      sortOrder: input.sortOrder,
       createdAt: now,
       updatedAt: now,
     });

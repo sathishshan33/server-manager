@@ -1,6 +1,7 @@
 import { lstat, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type {
+  ManualExecutionRunResult,
   ProjectCreateInput,
   ProjectDto,
   ProjectReadmeResponse,
@@ -9,6 +10,8 @@ import type {
   RestartPolicy,
 } from '@server-manager/shared';
 import { actionQueue } from '../../lib/async-queue.js';
+import { safeChildEnv } from '../../lib/child-env.js';
+import { parseCommand } from '../../lib/command.js';
 import { config } from '../../config.js';
 import {
   decryptJson,
@@ -17,7 +20,7 @@ import {
   newId,
   validateEnvironmentVariables,
 } from '../../lib/crypto.js';
-import { AppError, ConflictError, ValidationError } from '../../lib/errors.js';
+import { AppError, ConflictError, NotFoundError, ValidationError, errorMessage } from '../../lib/errors.js';
 import { logger } from '../../lib/logger.js';
 import {
   assertSafeLocalDeletion,
@@ -26,15 +29,20 @@ import {
   validateLocalProjectDirectory,
   validateProjectDirectory,
 } from '../../lib/paths.js';
+import { runProcess } from '../../lib/supervisor.js';
 import type { ProjectRow } from '../../db/schema.js';
 import { validateRepositoryUrl } from '../git/git-manager.js';
-import { LogManager } from '../logs/log-manager.js';
+import { LogManager, cleanLogLine } from '../logs/log-manager.js';
 import { ProcessManager } from '../processes/process-manager.js';
 import type { SettingsService } from '../settings/settings.service.js';
 import {
   normalizeExecutions,
+  normalizeManualExecutions,
   parseExecutions,
+  parseManualExecutions,
+  resolveExecutionCwd,
   serializeExecutions,
+  serializeManualExecutions,
 } from './executions.js';
 import {
   detectDependencyCycle,
@@ -133,6 +141,7 @@ export class ProjectsService {
     }
     const branch = isLocal ? 'local' : normalizeBranch(input.branch || 'main');
     const executions = normalizeExecutions(input.executions);
+    const manualExecutions = normalizeManualExecutions(input.manualExecutions);
     const dependencies = await this.validateProjectDependencies(
       normalizeDependencies(input.dependencies),
     );
@@ -154,6 +163,7 @@ export class ProjectsService {
       installDirectory: directory,
       sourceType,
       executions: serializeExecutions(executions),
+      manualExecutions: serializeManualExecutions(manualExecutions),
       dependencies: serializeDependencies(dependencies),
       environmentVariables: encryptJson(environment),
       port,
@@ -212,6 +222,10 @@ export class ProjectsService {
     }
     const executions =
       input.executions !== undefined ? normalizeExecutions(input.executions) : undefined;
+    const manualExecutions =
+      input.manualExecutions !== undefined
+        ? normalizeManualExecutions(input.manualExecutions)
+        : undefined;
     const dependencies =
       input.dependencies !== undefined
         ? await this.validateProjectDependencies(
@@ -243,6 +257,9 @@ export class ProjectsService {
     }
     if (input.installDirectory !== undefined) patch.installDirectory = directory;
     if (executions) patch.executions = serializeExecutions(executions);
+    if (manualExecutions !== undefined) {
+      patch.manualExecutions = serializeManualExecutions(manualExecutions);
+    }
     if (dependencies !== undefined) patch.dependencies = serializeDependencies(dependencies);
     if (input.environmentVariables !== undefined) {
       patch.environmentVariables = encryptJson(
@@ -279,6 +296,133 @@ export class ProjectsService {
   async deleteProcess(id: string): Promise<ProjectDto> {
     await this.processes.killProcess(id);
     return this.get(id);
+  }
+
+  async runManualExecution(
+    projectId: string,
+    executionId: string,
+  ): Promise<ManualExecutionRunResult> {
+    const project = await this.getRow(projectId);
+    const manualExecutions = parseManualExecutions(project.manualExecutions);
+    const execution = manualExecutions.find((entry) => entry.id === executionId);
+    if (!execution) {
+      throw new NotFoundError('Manual execution not found');
+    }
+
+    let environment: Record<string, string>;
+    try {
+      environment = decryptJson(project.environmentVariables);
+    } catch (error) {
+      throw new AppError(errorMessage(error), {
+        statusCode: 500,
+        code: 'env_decryption_failed',
+      });
+    }
+    const secrets = Object.values(environment);
+    this.logs.configureProject(project.id, environment);
+
+    const parsed = parseCommand(execution.command, `Manual execution "${execution.label}"`);
+    const cwd = await resolveExecutionCwd(project.installDirectory, execution.workingDirectory);
+    const env = safeChildEnv({
+      ...environment,
+      SERVER_MANAGER_PROJECT_ID: project.id,
+    });
+
+    const startedAt = new Date();
+    const outputChunks: string[] = [];
+    let outputBytes = 0;
+    const maxOutputBytes = 256 * 1024;
+    let truncated = false;
+
+    const appendOutput = (chunk: string) => {
+      const cleaned = cleanLogLine(chunk, secrets);
+      if (!cleaned) return;
+      if (outputBytes < maxOutputBytes) {
+        outputChunks.push(cleaned);
+        outputBytes += cleaned.length;
+      } else if (!truncated) {
+        truncated = true;
+        outputChunks.push('\n[output truncated at 256 KiB]');
+      }
+    };
+
+    await this.logs.recordSystem(
+      project.id,
+      null,
+      `Running manual execution "${execution.label}": ${execution.command}${
+        execution.workingDirectory ? ` (in ${execution.workingDirectory})` : ''
+      }`,
+    );
+
+    try {
+      const result = await runProcess(parsed.file, parsed.args, {
+        cwd,
+        env,
+        timeoutMs: config.commandTimeoutMs,
+        maxOutputBytes: 2 * 1024 * 1024,
+        allowFailure: true,
+        onStdout: appendOutput,
+        onStderr: appendOutput,
+      });
+      const completedAt = new Date();
+      const durationMs = completedAt.getTime() - startedAt.getTime();
+      const succeeded = result.code === 0 && !result.signal;
+      if (succeeded) {
+        await this.logs.recordSystem(
+          project.id,
+          null,
+          `Manual execution "${execution.label}" finished successfully in ${(durationMs / 1000).toFixed(1)}s.`,
+        );
+      } else {
+        const reason = result.signal
+          ? `terminated by ${result.signal}`
+          : `exited with code ${result.code ?? 'unknown'}`;
+        await this.logs.recordSystem(
+          project.id,
+          null,
+          `Manual execution "${execution.label}" failed after ${(durationMs / 1000).toFixed(1)}s (${reason}).`,
+        );
+      }
+      return {
+        executionId: execution.id,
+        label: execution.label,
+        command: execution.command,
+        workingDirectory: execution.workingDirectory,
+        status: succeeded ? 'success' : 'failed',
+        exitCode: result.code,
+        durationMs,
+        output: outputChunks.join(''),
+        error: succeeded
+          ? null
+          : result.signal
+            ? `Process terminated by ${result.signal}`
+            : `Process exited with code ${result.code ?? 'unknown'}`,
+        startedAt: startedAt.toISOString(),
+        completedAt: completedAt.toISOString(),
+      };
+    } catch (error) {
+      const completedAt = new Date();
+      const durationMs = completedAt.getTime() - startedAt.getTime();
+      const message = cleanLogLine(errorMessage(error), secrets);
+      await this.logs.recordSystem(
+        project.id,
+        null,
+        `Manual execution "${execution.label}" failed after ${(durationMs / 1000).toFixed(1)}s: ${message}`,
+      );
+      return {
+        executionId: execution.id,
+        label: execution.label,
+        command: execution.command,
+        workingDirectory: execution.workingDirectory,
+        status: 'failed',
+        exitCode: null,
+        durationMs,
+        output: outputChunks.join(''),
+        error: message,
+        startedAt: startedAt.toISOString(),
+        completedAt: completedAt.toISOString(),
+      };
+    }
   }
 
   async deleteProject(
@@ -337,6 +481,7 @@ export class ProjectsService {
       branch: row.branch,
       installDirectory: row.installDirectory,
       executions: parseExecutions(row.executions),
+      manualExecutions: parseManualExecutions(row.manualExecutions),
       dependencies: parseDependencies(row.dependencies),
       environmentVariables: this.maskedEnvironment(row),
       port: row.port,
