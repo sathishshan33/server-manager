@@ -35,8 +35,8 @@ const ingressInputSchema = z
   })
   .strict();
 
-const indexParamsSchema = z.object({
-  index: z.coerce.number().int().min(0).max(500),
+const idParamsSchema = z.object({
+  id: z.string().uuid(),
 });
 
 const deleteQuerySchema = z.object({
@@ -59,6 +59,15 @@ export async function registerTunnelRoutes(app: FastifyInstance): Promise<void> 
   );
 
   app.post(
+    '/api/tunnels/sync',
+    {
+      preHandler: requireAuth,
+      config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
+    },
+    async () => service.syncFromCloudflare(),
+  );
+
+  app.post(
     '/api/tunnels/rules',
     {
       preHandler: requireAuth,
@@ -71,28 +80,28 @@ export async function registerTunnelRoutes(app: FastifyInstance): Promise<void> 
   );
 
   app.patch(
-    '/api/tunnels/rules/:index',
+    '/api/tunnels/rules/:id',
     {
       preHandler: requireAuth,
       config: { rateLimit: { max: 30, timeWindow: '1 minute' } },
     },
     async (request) => {
-      const { index } = parseInput(indexParamsSchema, request.params, 'Rule index');
+      const { id } = parseInput(idParamsSchema, request.params, 'Route ID');
       const payload = parseInput(ingressInputSchema, request.body, 'Tunnel endpoint');
-      return service.updateRule(index, payload);
+      return service.updateRule(id, payload);
     },
   );
 
   app.delete(
-    '/api/tunnels/rules/:index',
+    '/api/tunnels/rules/:id',
     {
       preHandler: requireAuth,
       config: { rateLimit: { max: 30, timeWindow: '1 minute' } },
     },
     async (request) => {
-      const { index } = parseInput(indexParamsSchema, request.params, 'Rule index');
+      const { id } = parseInput(idParamsSchema, request.params, 'Route ID');
       const { deleteDns } = parseInput(deleteQuerySchema, request.query, 'Query');
-      return service.deleteRule(index, deleteDns);
+      return service.deleteRule(id, deleteDns);
     },
   );
 }

@@ -425,19 +425,24 @@ export const api = {
   },
   tunnels: {
     status: () => request<CloudflareTunnelStatusResponse>('/api/tunnels/status'),
+    sync: () =>
+      request<CloudflareTunnelStatusResponse>('/api/tunnels/sync', {
+        method: 'POST',
+        body: jsonBody({}),
+      }),
     addRule: (payload: CloudflareIngressInput) =>
       request<CloudflareTunnelStatusResponse>('/api/tunnels/rules', {
         method: 'POST',
         body: jsonBody(payload),
       }),
-    updateRule: (index: number, payload: CloudflareIngressInput) =>
-      request<CloudflareTunnelStatusResponse>(`/api/tunnels/rules/${index}`, {
+    updateRule: (id: string, payload: CloudflareIngressInput) =>
+      request<CloudflareTunnelStatusResponse>(`/api/tunnels/rules/${id}`, {
         method: 'PATCH',
         body: jsonBody(payload),
       }),
-    deleteRule: (index: number, deleteDns = false) =>
+    deleteRule: (id: string, deleteDns = false) =>
       request<CloudflareTunnelStatusResponse>(
-        `/api/tunnels/rules/${index}?deleteDns=${deleteDns ? 'true' : 'false'}`,
+        `/api/tunnels/rules/${id}?deleteDns=${deleteDns ? 'true' : 'false'}`,
         { method: 'DELETE' },
       ),
   },

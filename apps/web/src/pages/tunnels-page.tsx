@@ -46,10 +46,11 @@ import { useProjects } from '@/hooks/use-queries';
 import {
   useAddTunnelRule,
   useDeleteTunnelRule,
+  useSyncTunnelRules,
   useTunnelStatus,
   useUpdateTunnelRule,
 } from '@/hooks/use-tunnels';
-import { cn } from '@/lib/utils';
+import { cn, relativeTime } from '@/lib/utils';
 
 function statusBadgeClass(status: string | null | undefined): string {
   if (status === 'healthy') return 'border-success/30 bg-success/10 text-success';
@@ -63,6 +64,7 @@ export function TunnelsPage() {
   const addMutation = useAddTunnelRule();
   const updateMutation = useUpdateTunnelRule();
   const deleteMutation = useDeleteTunnelRule();
+  const syncMutation = useSyncTunnelRules();
 
   const data = tunnelQuery.data;
   const configured = data?.configured ?? false;
@@ -101,7 +103,10 @@ export function TunnelsPage() {
   }, [data?.rules, search]);
 
   const anyMutating =
-    addMutation.isPending || updateMutation.isPending || deleteMutation.isPending;
+    addMutation.isPending ||
+    updateMutation.isPending ||
+    deleteMutation.isPending ||
+    syncMutation.isPending;
 
   const openAddModal = () => {
     setEditingRule(null);
@@ -137,7 +142,7 @@ export function TunnelsPage() {
     };
 
     if (editingRule) {
-      await updateMutation.mutateAsync({ index: editingRule.index, payload });
+      await updateMutation.mutateAsync({ id: editingRule.id, payload });
     } else {
       await addMutation.mutateAsync(payload);
     }
@@ -150,20 +155,22 @@ export function TunnelsPage() {
       <PageHeader
         eyebrow="Edge Routing"
         title="Cloudflare Tunnel"
-        description="Manage Zero Trust remotely-managed tunnel endpoints and public hostnames."
+        description="Routes are stored locally and synced to Cloudflare only when you add, edit, delete, or click Sync."
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => tunnelQuery.refetch()}
-              disabled={tunnelQuery.isFetching}
-            >
-              <RefreshCw
-                className={cn('mr-1.5 h-3.5 w-3.5', tunnelQuery.isFetching && 'animate-spin')}
-              />
-              Refresh
-            </Button>
+            {configured ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => syncMutation.mutate()}
+                disabled={anyMutating}
+              >
+                <RefreshCw
+                  className={cn('mr-1.5 h-3.5 w-3.5', syncMutation.isPending && 'animate-spin')}
+                />
+                Sync from Cloudflare
+              </Button>
+            ) : null}
             {configured ? (
               <Button size="sm" onClick={openAddModal} disabled={anyMutating}>
                 <Plus className="mr-1.5 h-3.5 w-3.5" />
@@ -223,11 +230,18 @@ export function TunnelsPage() {
                   </div>
                   <div className="mt-1 flex items-center gap-2 text-base font-semibold capitalize text-ink">
                     <Cloud className="h-4 w-4 text-accent" />
-                    {data.status ?? 'unknown'}
+                    {data.status ?? 'Local DB'}
                   </div>
                 </div>
-                <Badge className={cn('capitalize', statusBadgeClass(data.status))}>
-                  {data.status ?? 'unknown'}
+                <Badge
+                  className={cn(
+                    'capitalize',
+                    data.status
+                      ? statusBadgeClass(data.status)
+                      : 'border-line bg-white/[0.04] text-muted',
+                  )}
+                >
+                  {data.status ?? 'cached'}
                 </Badge>
               </CardContent>
             </Card>
@@ -257,7 +271,9 @@ export function TunnelsPage() {
                   {data.rules.length}
                 </div>
                 <div className="mt-0.5 truncate font-mono text-[10px] text-subtle">
-                  Catch-all: {data.catchAllService}
+                  {data.lastSyncedAt
+                    ? `Synced ${relativeTime(data.lastSyncedAt)}`
+                    : `Catch-all: ${data.catchAllService}`}
                 </div>
               </CardContent>
             </Card>
@@ -301,7 +317,7 @@ export function TunnelsPage() {
                     <tbody className="divide-y divide-line/60">
                       {filteredRules.map((rule) => (
                         <tr
-                          key={`${rule.index}-${rule.hostname}-${rule.path ?? ''}`}
+                          key={rule.id}
                           className="hover:bg-white/[0.02]"
                         >
                           <td className="py-2.5 pr-3 font-mono text-ink">
@@ -329,13 +345,14 @@ export function TunnelsPage() {
                             <div className="inline-flex items-center gap-1">
                               <Button
                                 variant="ghost"
-                                size="icon"
-                                className="h-7 w-7 text-subtle hover:text-ink"
+                                size="sm"
+                                className="h-7 px-2 text-[11px] text-subtle hover:text-ink"
                                 onClick={() => openEditModal(rule)}
                                 disabled={anyMutating}
                                 title="Edit endpoint"
                               >
-                                <Pencil className="h-3.5 w-3.5" />
+                                <Pencil className="mr-1 h-3 w-3" />
+                                Edit
                               </Button>
                               <Button
                                 variant="ghost"
@@ -521,7 +538,7 @@ export function TunnelsPage() {
             <AlertDialogAction
               onClick={() => {
                 if (deleteTarget) {
-                  deleteMutation.mutate({ index: deleteTarget.index, deleteDns });
+                  deleteMutation.mutate({ id: deleteTarget.id, deleteDns });
                 }
                 setDeleteTarget(null);
               }}

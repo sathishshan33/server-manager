@@ -751,12 +751,15 @@ export interface CloudflareTunnelConnection {
 }
 
 export interface CloudflareIngressRule {
+  id: string;
   index: number;
   hostname: string;
   path: string | null;
   service: string;
   noTlsVerify: boolean;
   httpHostHeader: string | null;
+  sortOrder: number;
+  syncedAt: string | null;
 }
 
 export interface CloudflareTunnelStatusResponse {
@@ -768,6 +771,7 @@ export interface CloudflareTunnelStatusResponse {
   connections: CloudflareTunnelConnection[];
   rules: CloudflareIngressRule[];
   catchAllService: string;
+  lastSyncedAt: string | null;
 }
 
 export interface CloudflareIngressInput {

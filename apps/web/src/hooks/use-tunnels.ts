@@ -9,7 +9,6 @@ export function useTunnelStatus() {
   return useQuery({
     queryKey: TUNNEL_QUERY_KEY,
     queryFn: () => api.tunnels.status(),
-    refetchInterval: 30_000,
   });
 }
 
@@ -30,25 +29,32 @@ function useTunnelMutation<TArg>(
   });
 }
 
+export function useSyncTunnelRules() {
+  return useTunnelMutation(
+    () => api.tunnels.sync(),
+    'Synced routes from Cloudflare',
+  );
+}
+
 export function useAddTunnelRule() {
   return useTunnelMutation(
     (payload: CloudflareIngressInput) => api.tunnels.addRule(payload),
-    'Tunnel endpoint added',
+    'Tunnel endpoint added and synced to Cloudflare',
   );
 }
 
 export function useUpdateTunnelRule() {
   return useTunnelMutation(
-    ({ index, payload }: { index: number; payload: CloudflareIngressInput }) =>
-      api.tunnels.updateRule(index, payload),
-    'Tunnel endpoint updated',
+    ({ id, payload }: { id: string; payload: CloudflareIngressInput }) =>
+      api.tunnels.updateRule(id, payload),
+    'Tunnel endpoint updated and synced to Cloudflare',
   );
 }
 
 export function useDeleteTunnelRule() {
   return useTunnelMutation(
-    ({ index, deleteDns }: { index: number; deleteDns?: boolean }) =>
-      api.tunnels.deleteRule(index, deleteDns),
-    'Tunnel endpoint removed',
+    ({ id, deleteDns }: { id: string; deleteDns?: boolean }) =>
+      api.tunnels.deleteRule(id, deleteDns),
+    'Tunnel endpoint removed and synced to Cloudflare',
   );
 }

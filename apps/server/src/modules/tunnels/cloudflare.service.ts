@@ -5,7 +5,16 @@ import type {
   CloudflareTunnelStatusResponse,
 } from '@server-manager/shared';
 import { config } from '../../config.js';
+import type { CloudflareTunnelRouteRow } from '../../db/schema.js';
 import { AppError, ConflictError, NotFoundError } from '../../lib/errors.js';
+import {
+  deleteTunnelRouteRow,
+  findTunnelRouteRow,
+  insertTunnelRouteRow,
+  listTunnelRouteRows,
+  replaceAllTunnelRouteRows,
+  updateTunnelRouteRow,
+} from './tunnels.repository.js';
 
 const CF_API_BASE = 'https://api.cloudflare.com/client/v4';
 const CF_TIMEOUT_MS = 15_000;
@@ -63,6 +72,17 @@ interface CfDnsRecord {
 
 export class CloudflareTunnelService {
   private queue: Promise<unknown> = Promise.resolve();
+  private cachedMeta: {
+    tunnelName: string | null;
+    status: 'healthy' | 'degraded' | 'inactive' | 'down' | null;
+    connections: CloudflareTunnelConnection[];
+    catchAllService: string;
+  } = {
+    tunnelName: null,
+    status: null,
+    connections: [],
+    catchAllService: 'http_status:404',
+  };
 
   private serialize<T>(fn: () => Promise<T>): Promise<T> {
     const run = this.queue.then(fn, fn);
@@ -148,38 +168,56 @@ export class CloudflareTunnelService {
     return { tunnel, rawConfig, hostnameEntries, catchAll };
   }
 
-  private toStatusResponse(
-    tunnel: CfTunnelApi,
-    hostnameEntries: CfRawIngressEntry[],
-    catchAll: CfRawIngressEntry,
-  ): CloudflareTunnelStatusResponse {
-    const connections: CloudflareTunnelConnection[] = (tunnel.connections ?? []).map((c, idx) => ({
-      id: c.id ?? String(idx),
-      clientId: c.client_id ?? '',
-      clientVersion: c.client_version ?? '',
-      originIp: c.origin_ip ?? '',
-      openedAt: c.opened_at ?? '',
-      coloName: c.colo_name ?? '',
+  private cacheTunnelMeta(tunnel: CfTunnelApi, catchAll: CfRawIngressEntry): void {
+    this.cachedMeta = {
+      tunnelName: tunnel.name ?? null,
+      status: tunnel.status ?? 'inactive',
+      connections: (tunnel.connections ?? []).map((c, idx) => ({
+        id: c.id ?? String(idx),
+        clientId: c.client_id ?? '',
+        clientVersion: c.client_version ?? '',
+        originIp: c.origin_ip ?? '',
+        openedAt: c.opened_at ?? '',
+        coloName: c.colo_name ?? '',
+      })),
+      catchAllService: catchAll.service,
+    };
+  }
+
+  private rowsToStatusResponse(rows: CloudflareTunnelRouteRow[]): CloudflareTunnelStatusResponse {
+    const creds = this.getCredentials();
+    const rules: CloudflareIngressRule[] = rows.map((row, index) => ({
+      id: row.id,
+      index,
+      hostname: row.hostname,
+      path: row.path ?? null,
+      service: row.service,
+      noTlsVerify: Boolean(row.noTlsVerify),
+      httpHostHeader: row.httpHostHeader ?? null,
+      sortOrder: row.sortOrder,
+      syncedAt: row.syncedAt ? row.syncedAt.toISOString() : null,
     }));
 
-    const rules: CloudflareIngressRule[] = hostnameEntries.map((entry, index) => ({
-      index,
-      hostname: entry.hostname ?? '',
-      path: entry.path ?? null,
-      service: entry.service,
-      noTlsVerify: Boolean(entry.originRequest?.noTLSVerify),
-      httpHostHeader: entry.originRequest?.httpHostHeader ?? null,
-    }));
+    let lastSyncedAt: string | null = null;
+    for (const row of rows) {
+      if (row.syncedAt) {
+        const iso = row.syncedAt.toISOString();
+        if (!lastSyncedAt || iso > lastSyncedAt) lastSyncedAt = iso;
+      }
+    }
 
     return {
-      configured: true,
-      configError: null,
-      tunnelId: tunnel.id,
-      tunnelName: tunnel.name,
-      status: tunnel.status ?? 'inactive',
-      connections,
+      configured: Boolean(creds),
+      configError: creds
+        ? null
+        : 'Set SERVER_MANAGER_CF_ACCOUNT_ID, SERVER_MANAGER_CF_TUNNEL_ID, and SERVER_MANAGER_CF_API_TOKEN in .env and restart server-manager.',
+      tunnelId: creds?.tunnelId ?? null,
+      tunnelName: this.cachedMeta.tunnelName,
+      status: this.cachedMeta.status,
+      connections: this.cachedMeta.connections,
       rules,
-      catchAllService: catchAll.service,
+      catchAllService: this.cachedMeta.catchAllService,
+      lastSyncedAt,
     };
   }
 
@@ -197,6 +235,31 @@ export class CloudflareTunnelService {
     if (input.httpHostHeader?.trim()) {
       originRequest.httpHostHeader = input.httpHostHeader.trim();
     }
+    if (Object.keys(originRequest).length > 0) {
+      entry.originRequest = originRequest;
+    }
+    return entry;
+  }
+
+  private normalizeRouteInput(input: CloudflareIngressInput) {
+    const hostname = input.hostname.trim().toLowerCase();
+    const rawPath = input.path?.trim();
+    const path = rawPath ? (rawPath.startsWith('/') ? rawPath : `/${rawPath}`) : null;
+    const service = input.service.trim();
+    const noTlsVerify = Boolean(input.noTlsVerify);
+    const httpHostHeader = input.httpHostHeader?.trim() || null;
+    return { hostname, path, service, noTlsVerify, httpHostHeader };
+  }
+
+  private rowToRawEntry(row: CloudflareTunnelRouteRow): CfRawIngressEntry {
+    const entry: CfRawIngressEntry = {
+      hostname: row.hostname,
+      service: row.service,
+    };
+    if (row.path) entry.path = row.path;
+    const originRequest: NonNullable<CfRawIngressEntry['originRequest']> = {};
+    if (row.noTlsVerify) originRequest.noTLSVerify = true;
+    if (row.httpHostHeader) originRequest.httpHostHeader = row.httpHostHeader;
     if (Object.keys(originRequest).length > 0) {
       entry.originRequest = originRequest;
     }
@@ -289,56 +352,78 @@ export class CloudflareTunnelService {
     }
   }
 
+  /**
+   * Reads tunnel routes from the local database only — does NOT contact Cloudflare.
+   */
   async getStatus(): Promise<CloudflareTunnelStatusResponse> {
-    const creds = this.getCredentials();
-    if (!creds) {
-      return {
-        configured: false,
-        configError:
-          'Set SERVER_MANAGER_CF_ACCOUNT_ID, SERVER_MANAGER_CF_TUNNEL_ID, and SERVER_MANAGER_CF_API_TOKEN in .env and restart server-manager.',
-        tunnelId: null,
-        tunnelName: null,
-        status: null,
-        connections: [],
-        rules: [],
-        catchAllService: 'http_status:404',
-      };
-    }
+    const rows = await listTunnelRouteRows();
+    return this.rowsToStatusResponse(rows);
+  }
 
-    const { tunnel, hostnameEntries, catchAll } = await this.readCurrentConfig(
-      creds.accountId,
-      creds.tunnelId,
-      creds.apiToken,
-    );
-    return this.toStatusResponse(tunnel, hostnameEntries, catchAll);
+  /**
+   * Explicitly pulls live ingress routes and tunnel status from Cloudflare and
+   * updates the local database table.
+   */
+  syncFromCloudflare(): Promise<CloudflareTunnelStatusResponse> {
+    return this.serialize(async () => {
+      const { accountId, tunnelId, apiToken } = this.requireCredentials();
+      const { tunnel, hostnameEntries, catchAll } = await this.readCurrentConfig(
+        accountId,
+        tunnelId,
+        apiToken,
+      );
+      this.cacheTunnelMeta(tunnel, catchAll);
+
+      const now = new Date();
+      await replaceAllTunnelRouteRows(
+        hostnameEntries.map((entry) => ({
+          hostname: (entry.hostname ?? '').trim().toLowerCase(),
+          path: entry.path?.trim() || null,
+          service: entry.service,
+          noTlsVerify: Boolean(entry.originRequest?.noTLSVerify),
+          httpHostHeader: entry.originRequest?.httpHostHeader?.trim() || null,
+        })),
+        now,
+      );
+
+      const rows = await listTunnelRouteRows();
+      return this.rowsToStatusResponse(rows);
+    });
   }
 
   addRule(input: CloudflareIngressInput): Promise<CloudflareTunnelStatusResponse> {
     return this.serialize(async () => {
       const { accountId, tunnelId, apiToken } = this.requireCredentials();
-      const { tunnel, rawConfig, hostnameEntries, catchAll } = await this.readCurrentConfig(
+      const normalized = this.normalizeRouteInput(input);
+      const existingRows = await listTunnelRouteRows();
+
+      const duplicate = existingRows.some(
+        (r) =>
+          r.hostname.toLowerCase() === normalized.hostname &&
+          (r.path ?? null) === normalized.path,
+      );
+      if (duplicate) {
+        throw new ConflictError(
+          `An endpoint for ${normalized.hostname}${normalized.path ?? ''} already exists`,
+        );
+      }
+
+      const { tunnel, rawConfig, catchAll } = await this.readCurrentConfig(
         accountId,
         tunnelId,
         apiToken,
       );
+      this.cacheTunnelMeta(tunnel, catchAll);
+
+      if (input.syncDns && normalized.hostname) {
+        await this.upsertTunnelCname(normalized.hostname, tunnelId, apiToken);
+      }
 
       const newEntry = this.buildRawEntry(input);
-      const duplicate = hostnameEntries.some(
-        (e) =>
-          (e.hostname ?? '').toLowerCase() === newEntry.hostname &&
-          (e.path ?? null) === (newEntry.path ?? null),
-      );
-      if (duplicate) {
-        throw new ConflictError(
-          `An endpoint for ${newEntry.hostname}${newEntry.path ?? ''} already exists`,
-        );
-      }
-
-      if (input.syncDns && newEntry.hostname) {
-        await this.upsertTunnelCname(newEntry.hostname, tunnelId, apiToken);
-      }
-
-      const nextHostnameEntries = [...hostnameEntries, newEntry];
+      const nextHostnameEntries = [
+        ...existingRows.map((row) => this.rowToRawEntry(row)),
+        newEntry,
+      ];
       await this.cfFetch(`/accounts/${accountId}/cfd_tunnel/${tunnelId}/configurations`, apiToken, {
         method: 'PUT',
         body: JSON.stringify({
@@ -349,45 +434,55 @@ export class CloudflareTunnelService {
         }),
       });
 
-      return this.toStatusResponse(tunnel, nextHostnameEntries, catchAll);
+      await insertTunnelRouteRow({
+        ...normalized,
+        syncedAt: new Date(),
+      });
+
+      const rows = await listTunnelRouteRows();
+      return this.rowsToStatusResponse(rows);
     });
   }
 
   updateRule(
-    index: number,
+    id: string,
     input: CloudflareIngressInput,
   ): Promise<CloudflareTunnelStatusResponse> {
     return this.serialize(async () => {
       const { accountId, tunnelId, apiToken } = this.requireCredentials();
-      const { tunnel, rawConfig, hostnameEntries, catchAll } = await this.readCurrentConfig(
+      const existing = await findTunnelRouteRow(id);
+      if (!existing) {
+        throw new NotFoundError('Tunnel endpoint route not found');
+      }
+
+      const normalized = this.normalizeRouteInput(input);
+      const existingRows = await listTunnelRouteRows();
+      const duplicate = existingRows.some(
+        (r) =>
+          r.id !== id &&
+          r.hostname.toLowerCase() === normalized.hostname &&
+          (r.path ?? null) === normalized.path,
+      );
+      if (duplicate) {
+        throw new ConflictError(
+          `An endpoint for ${normalized.hostname}${normalized.path ?? ''} already exists`,
+        );
+      }
+
+      const { tunnel, rawConfig, catchAll } = await this.readCurrentConfig(
         accountId,
         tunnelId,
         apiToken,
       );
+      this.cacheTunnelMeta(tunnel, catchAll);
 
-      if (index < 0 || index >= hostnameEntries.length) {
-        throw new NotFoundError('Tunnel endpoint rule not found');
+      if (input.syncDns && normalized.hostname) {
+        await this.upsertTunnelCname(normalized.hostname, tunnelId, apiToken);
       }
 
       const updatedEntry = this.buildRawEntry(input);
-      const duplicate = hostnameEntries.some(
-        (e, i) =>
-          i !== index &&
-          (e.hostname ?? '').toLowerCase() === updatedEntry.hostname &&
-          (e.path ?? null) === (updatedEntry.path ?? null),
-      );
-      if (duplicate) {
-        throw new ConflictError(
-          `An endpoint for ${updatedEntry.hostname}${updatedEntry.path ?? ''} already exists`,
-        );
-      }
-
-      if (input.syncDns && updatedEntry.hostname) {
-        await this.upsertTunnelCname(updatedEntry.hostname, tunnelId, apiToken);
-      }
-
-      const nextHostnameEntries = hostnameEntries.map((entry, i) =>
-        i === index ? updatedEntry : entry,
+      const nextHostnameEntries = existingRows.map((row) =>
+        row.id === id ? updatedEntry : this.rowToRawEntry(row),
       );
 
       await this.cfFetch(`/accounts/${accountId}/cfd_tunnel/${tunnelId}/configurations`, apiToken, {
@@ -400,25 +495,35 @@ export class CloudflareTunnelService {
         }),
       });
 
-      return this.toStatusResponse(tunnel, nextHostnameEntries, catchAll);
+      await updateTunnelRouteRow(id, {
+        ...normalized,
+        syncedAt: new Date(),
+      });
+
+      const rows = await listTunnelRouteRows();
+      return this.rowsToStatusResponse(rows);
     });
   }
 
-  deleteRule(index: number, deleteDns = false): Promise<CloudflareTunnelStatusResponse> {
+  deleteRule(id: string, deleteDns = false): Promise<CloudflareTunnelStatusResponse> {
     return this.serialize(async () => {
       const { accountId, tunnelId, apiToken } = this.requireCredentials();
-      const { tunnel, rawConfig, hostnameEntries, catchAll } = await this.readCurrentConfig(
+      const target = await findTunnelRouteRow(id);
+      if (!target) {
+        throw new NotFoundError('Tunnel endpoint route not found');
+      }
+
+      const existingRows = await listTunnelRouteRows();
+      const remainingRows = existingRows.filter((row) => row.id !== id);
+
+      const { tunnel, rawConfig, catchAll } = await this.readCurrentConfig(
         accountId,
         tunnelId,
         apiToken,
       );
+      this.cacheTunnelMeta(tunnel, catchAll);
 
-      const target = hostnameEntries[index];
-      if (!target) {
-        throw new NotFoundError('Tunnel endpoint rule not found');
-      }
-
-      const nextHostnameEntries = hostnameEntries.filter((_, i) => i !== index);
+      const nextHostnameEntries = remainingRows.map((row) => this.rowToRawEntry(row));
       await this.cfFetch(`/accounts/${accountId}/cfd_tunnel/${tunnelId}/configurations`, apiToken, {
         method: 'PUT',
         body: JSON.stringify({
@@ -430,15 +535,18 @@ export class CloudflareTunnelService {
       });
 
       if (deleteDns && target.hostname) {
-        const stillUsed = nextHostnameEntries.some(
-          (e) => (e.hostname ?? '').toLowerCase() === target.hostname?.toLowerCase(),
+        const stillUsed = remainingRows.some(
+          (r) => r.hostname.toLowerCase() === target.hostname.toLowerCase(),
         );
         if (!stillUsed) {
           await this.removeTunnelCname(target.hostname, tunnelId, apiToken);
         }
       }
 
-      return this.toStatusResponse(tunnel, nextHostnameEntries, catchAll);
+      await deleteTunnelRouteRow(id);
+
+      const rows = await listTunnelRouteRows();
+      return this.rowsToStatusResponse(rows);
     });
   }
 }

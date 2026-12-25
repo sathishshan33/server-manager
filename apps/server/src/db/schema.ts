@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   bigint,
+  boolean,
   datetime,
   float,
   index,
@@ -228,6 +229,26 @@ export const projectGroupMembers = mysqlTable(
   ],
 );
 
+export const cloudflareTunnelRoutes = mysqlTable(
+  'cloudflare_tunnel_routes',
+  {
+    id: varchar('id', { length: 36 }).primaryKey(),
+    hostname: varchar('hostname', { length: 253 }).notNull(),
+    path: varchar('path', { length: 256 }),
+    service: varchar('service', { length: 512 }).notNull(),
+    noTlsVerify: boolean('no_tls_verify').notNull().default(false),
+    httpHostHeader: varchar('http_host_header', { length: 253 }),
+    sortOrder: int('sort_order').notNull().default(0),
+    syncedAt: datetime('synced_at', { fsp: 3 }),
+    createdAt: datetime('created_at', { fsp: 3 }).notNull().default(sql`CURRENT_TIMESTAMP(3)`),
+    updatedAt: datetime('updated_at', { fsp: 3 }).notNull().default(sql`CURRENT_TIMESTAMP(3)`),
+  },
+  (table) => [
+    index('cf_tunnel_routes_sort_order_idx').on(table.sortOrder),
+    index('cf_tunnel_routes_hostname_idx').on(table.hostname),
+  ],
+);
+
 export type ProjectRow = typeof projects.$inferSelect;
 export type ProjectInsert = typeof projects.$inferInsert;
 export type ProcessSessionRow = typeof processSessions.$inferSelect;
@@ -238,3 +259,4 @@ export type UptimeArchivedCheckRow = typeof uptimeChecksArchive.$inferSelect;
 export type FirewallAuditLogRow = typeof firewallAuditLogs.$inferSelect;
 export type ProjectGroupRow = typeof projectGroups.$inferSelect;
 export type ProjectGroupMemberRow = typeof projectGroupMembers.$inferSelect;
+export type CloudflareTunnelRouteRow = typeof cloudflareTunnelRoutes.$inferSelect;
