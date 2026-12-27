@@ -43,6 +43,8 @@ export function ProjectConfigurationTab({ project }: { project: ProjectDto }) {
   return (
     <div className="space-y-4">
       <SectionCard
+        collapsible
+        defaultOpen={false}
         title={project.sourceType === 'local' ? 'Source folder' : 'Git state'}
         description={
           project.sourceType === 'local'
@@ -128,6 +130,13 @@ export function ProjectConfigurationTab({ project }: { project: ProjectDto }) {
 
       {project.manualExecutions?.length > 0 ? (
         <SectionCard
+          collapsible
+          defaultOpen={true}
+          badge={
+            <span className="rounded border border-line bg-white/[0.04] px-1.5 py-px font-mono text-[9px] text-subtle">
+              {project.manualExecutions.length}
+            </span>
+          }
           title="Run manual executions"
           description="Trigger saved manual commands on demand. Save any configuration edits below before running newly added or changed commands."
         >
@@ -158,6 +167,8 @@ export function ProjectConfigurationTab({ project }: { project: ProjectDto }) {
       </div>
 
       <SectionCard
+        collapsible
+        defaultOpen={false}
         title="Danger zone"
         description={`Project files live at ${project.installDirectory}. Actions here are not reversible without a backup.`}
         className="border-danger/15 bg-danger/[0.015]"

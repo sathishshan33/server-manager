@@ -160,6 +160,8 @@ export function ProjectForm({
     Object.entries(initial.environmentVariables).map(([key, value]) => ({ key, value })),
   );
   const [error, setError] = React.useState<string | null>(null);
+  const [sectionResetKey, setSectionResetKey] = React.useState(0);
+  const [forceAllOpen, setForceAllOpen] = React.useState<boolean | null>(null);
   const { data: allProjects = [] } = useProjects();
   const { data: systemdUnitsData } = useSystemdUnits();
   const otherProjects = React.useMemo(
@@ -437,8 +439,40 @@ export function ProjectForm({
   };
 
   return (
-    <form onSubmit={(event) => void handleSubmit(event)} className={cn('space-y-5', className)}>
+    <form onSubmit={(event) => void handleSubmit(event)} className={cn('space-y-3', className)}>
+      <div className="flex items-center justify-end gap-2 px-0.5 text-[10.5px] text-subtle">
+        <button
+          type="button"
+          onClick={() => {
+            setForceAllOpen(true);
+            setSectionResetKey((k) => k + 1);
+          }}
+          className="hover:text-ink hover:underline"
+        >
+          Expand all
+        </button>
+        <span className="text-line-strong">·</span>
+        <button
+          type="button"
+          onClick={() => {
+            setForceAllOpen(false);
+            setSectionResetKey((k) => k + 1);
+          }}
+          className="hover:text-ink hover:underline"
+        >
+          Collapse all
+        </button>
+      </div>
+
       <SectionCard
+        key={`source-${sectionResetKey}`}
+        collapsible
+        defaultOpen={forceAllOpen ?? true}
+        badge={
+          <span className="rounded border border-line bg-white/[0.04] px-1.5 py-px font-mono text-[9px] uppercase text-subtle">
+            {values.sourceType}
+          </span>
+        }
         title="Source & location"
         description={
           values.sourceType === 'git'
@@ -567,6 +601,14 @@ export function ProjectForm({
       </SectionCard>
 
       <SectionCard
+        key={`executions-${sectionResetKey}`}
+        collapsible
+        defaultOpen={forceAllOpen ?? (!project || values.executions.length > 0)}
+        badge={
+          <span className="rounded border border-line bg-white/[0.04] px-1.5 py-px font-mono text-[9px] text-subtle">
+            {values.executions.length}
+          </span>
+        }
         title="Deployment Executions"
         description="Optional one-shot commands run top-to-bottom on every deploy before runners are restarted (e.g. npm ci, npm run build)."
       >
@@ -659,6 +701,14 @@ export function ProjectForm({
       </SectionCard>
 
       <SectionCard
+        key={`runners-${sectionResetKey}`}
+        collapsible
+        defaultOpen={forceAllOpen ?? true}
+        badge={
+          <span className="rounded border border-accent/30 bg-accent/10 px-1.5 py-px font-mono text-[9px] text-accent">
+            {values.runners.length} {values.runners.length === 1 ? 'runner' : 'runners'}
+          </span>
+        }
         title="Runners"
         description="Long-lived supervised processes for this project. Order sets both selection modal order and sequential startup order."
       >
@@ -759,6 +809,14 @@ export function ProjectForm({
       </SectionCard>
 
       <SectionCard
+        key={`manual-${sectionResetKey}`}
+        collapsible
+        defaultOpen={forceAllOpen ?? false}
+        badge={
+          <span className="rounded border border-line bg-white/[0.04] px-1.5 py-px font-mono text-[9px] text-subtle">
+            {values.manualExecutions.length}
+          </span>
+        }
         title="Manual Executions"
         description="Optional commands you can trigger manually after deployment by clicking Run next to each item. Never run automatically on deploy."
       >
@@ -855,6 +913,14 @@ export function ProjectForm({
       </SectionCard>
 
       <SectionCard
+        key={`env-${sectionResetKey}`}
+        collapsible
+        defaultOpen={forceAllOpen ?? false}
+        badge={
+          <span className="rounded border border-line bg-white/[0.04] px-1.5 py-px font-mono text-[9px] text-subtle">
+            {envRows.length}
+          </span>
+        }
         title="Environment variables"
         description="Values are encrypted at rest with AES-256-GCM, masked in the API, and redacted from logs."
       >
@@ -920,6 +986,14 @@ export function ProjectForm({
       </SectionCard>
 
       <SectionCard
+        key={`deps-${sectionResetKey}`}
+        collapsible
+        defaultOpen={forceAllOpen ?? false}
+        badge={
+          <span className="rounded border border-line bg-white/[0.04] px-1.5 py-px font-mono text-[9px] text-subtle">
+            {values.dependencies.length}
+          </span>
+        }
         title="Dependencies"
         description="Optional. Server-manager starts projects in dependency order and waits for selected systemd units to be active before starting."
       >
@@ -1039,6 +1113,14 @@ export function ProjectForm({
       </SectionCard>
 
       <SectionCard
+        key={`supervision-${sectionResetKey}`}
+        collapsible
+        defaultOpen={forceAllOpen ?? false}
+        badge={
+          <span className="rounded border border-line bg-white/[0.04] px-1.5 py-px font-mono text-[9px] text-subtle">
+            {values.restartPolicy.replace('-', ' ')}
+          </span>
+        }
         title="Process supervision"
         description="Controls how Server-manager restarts the application after unexpected exits."
       >
