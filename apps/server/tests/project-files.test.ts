@@ -1,10 +1,14 @@
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  backupMarkedProjectFiles,
   listProjectFiles,
+  parseBackupFiles,
   readProjectFile,
+  restoreMarkedProjectFiles,
+  serializeBackupFiles,
   writeProjectFile,
 } from '../src/modules/projects/project-files.js';
 
@@ -76,5 +80,46 @@ describe('project files', () => {
 
     await expect(readProjectFile(root, 'link.txt')).rejects.toThrow(/symlink/i);
     await expect(writeProjectFile(root, 'link.txt', 'overwrite')).rejects.toThrow(/symlink/i);
+  });
+
+  it('marks backup files in listing and serializes them cleanly', async () => {
+    const root = await tempDir();
+    await writeFile(path.join(root, '.env'), 'A=1\n');
+    await writeFile(path.join(root, 'other.txt'), 'hi\n');
+
+    const serialized = serializeBackupFiles(['other.txt', '.env', 'other.txt']);
+    const parsed = parseBackupFiles(serialized);
+    expect(parsed).toEqual(['.env', 'other.txt']);
+
+    const listing = await listProjectFiles(root, '', parsed);
+    const byName = Object.fromEntries(listing.entries.map((e) => [e.name, e.backupBeforeDeploy]));
+    expect(byName['.env']).toBe(true);
+    expect(byName['other.txt']).toBe(true);
+  });
+
+  it('backs up multiple marked files, restores them, and cleans up backup dir', async () => {
+    const root = await tempDir();
+    const backupDir = await tempDir();
+
+    await writeProjectFile(root, '.env', 'API=old\n');
+    await writeProjectFile(root, 'config/local.json', '{"secret":true}\n');
+
+    const backup = await backupMarkedProjectFiles(root, backupDir, [
+      '.env',
+      'config/local.json',
+      'missing.env',
+    ]);
+    expect(backup.backedUp).toEqual(['.env', 'config/local.json']);
+    expect(backup.missing).toEqual(['missing.env']);
+
+    // Simulate checkout overwriting/removing files
+    await writeProjectFile(root, '.env', 'API=overwritten\n');
+    await rm(path.join(root, 'config/local.json'));
+
+    await restoreMarkedProjectFiles(root, backupDir, backup.backedUp);
+
+    expect(await readFile(path.join(root, '.env'), 'utf8')).toBe('API=old\n');
+    expect(await readFile(path.join(root, 'config/local.json'), 'utf8')).toBe('{"secret":true}\n');
+    await expect(lstat(backupDir)).rejects.toThrow();
   });
 });

@@ -269,6 +269,15 @@ export const api = {
           body: jsonBody({ path: filePath, content }),
           headers: { 'x-project-files-token': token },
         }),
+      setBackup: (id: string, token: string, filePath: string, enabled: boolean) =>
+        request<{ path: string; enabled: boolean; backupFiles: string[] }>(
+          `/api/projects/${id}/files/backup`,
+          {
+            method: 'PUT',
+            body: jsonBody({ path: filePath, enabled }),
+            headers: { 'x-project-files-token': token },
+          },
+        ),
     },
     deployment: (id: string, deploymentId: string) =>
       request<DeploymentDto>(`/api/projects/${id}/deployments/${deploymentId}`),

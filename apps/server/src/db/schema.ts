@@ -32,6 +32,8 @@ export const projects = mysqlTable(
     manualExecutions: longtext('manual_executions').notNull(),
     /** Optional JSON array of ProjectDependency entries. */
     dependencies: longtext('dependencies').notNull(),
+    /** JSON array of relative file paths marked to back up before deploy. */
+    backupFiles: longtext('backup_files').notNull(),
     /** AES-256-GCM encrypted JSON. Never stored or returned as plaintext. */
     environmentVariables: longtext('environment_variables').notNull(),
     port: int('port'),

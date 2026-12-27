@@ -74,6 +74,7 @@ export function DeployDialog({
 
   const oneShotExecutions = project.executions ?? [];
   const runners = project.runners ?? [];
+  const backupFiles = project.backupFiles ?? [];
   const [selectedRunnerIds, setSelectedRunnerIds] = React.useState<Set<string>>(
     () => new Set(runners.map((r) => r.id)),
   );
@@ -247,7 +248,9 @@ export function DeployDialog({
     try {
       const request: DeployRequest = {
         ...(project.sourceType === 'git' && force ? { force: true } : {}),
-        ...(project.sourceType === 'git' && preserveEnv ? { preserveEnv: true } : {}),
+        ...(project.sourceType === 'git' && preserveEnv && backupFiles.length > 0
+          ? { preserveEnv: true }
+          : {}),
         ...(project.sourceType === 'git' && commitHash ? { commitHash } : {}),
         runnerIds: selectedRunners.map((r) => r.id),
       };
@@ -351,13 +354,19 @@ export function DeployDialog({
                   <div className="flex items-center justify-between gap-4 rounded-md border border-line bg-white/[0.015] px-3.5 py-3">
                     <div>
                       <Label className="normal-case tracking-normal text-[12px] text-ink">
-                        Preserve .env
+                        Back up marked files
                       </Label>
                       <p className="mt-0.5 text-[11px] text-subtle">
-                        Back up .env before checkout and restore it afterward.
+                        {backupFiles.length > 0
+                          ? `Back up ${backupFiles.length} marked file${backupFiles.length === 1 ? '' : 's'} before checkout, restore after deploy, and clean up backups.`
+                          : 'No files marked for backup yet. Mark files in the Files tab.'}
                       </p>
                     </div>
-                    <Switch checked={preserveEnv} onCheckedChange={setPreserveEnv} />
+                    <Switch
+                      checked={preserveEnv && backupFiles.length > 0}
+                      onCheckedChange={setPreserveEnv}
+                      disabled={backupFiles.length === 0}
+                    />
                   </div>
                 ) : null}
                 {project.sourceType === 'git' && force ? (

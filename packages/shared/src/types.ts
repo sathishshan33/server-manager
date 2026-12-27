@@ -283,6 +283,8 @@ export interface ProjectDto {
   manualExecutions: ProjectManualExecution[];
   /** Optional startup dependencies (other projects, systemd units, or network). */
   dependencies: ProjectDependency[];
+  /** Relative file paths marked in the Files tab to back up before deploy. */
+  backupFiles: string[];
   /** Secret values are always returned masked by the API. */
   environmentVariables: Record<string, string>;
   port: number | null;
@@ -621,6 +623,7 @@ export interface ProjectFileEntry {
   size: number;
   modifiedAt: string | null;
   isSymlink: boolean;
+  backupBeforeDeploy: boolean;
 }
 
 export interface ProjectFileListResponse {

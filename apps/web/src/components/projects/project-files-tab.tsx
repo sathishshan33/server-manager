@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
   ChevronRight,
@@ -10,10 +11,13 @@ import {
   Link2,
   Lock,
   Mail,
+  MoreVertical,
   RefreshCw,
   Save,
   Search,
   ShieldAlert,
+  ShieldCheck,
+  ShieldOff,
   TriangleAlert,
 } from 'lucide-react';
 import type {
@@ -24,6 +28,12 @@ import type {
 } from '@server-manager/shared';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -44,9 +54,12 @@ function formatCountdown(ms: number): string {
 }
 
 export function ProjectFilesTab({ project }: { project: ProjectDto }) {
+  const queryClient = useQueryClient();
   const [status, setStatus] = React.useState<ProjectFilesUnlockStatusResponse | null>(null);
   const [statusLoading, setStatusLoading] = React.useState(true);
   const [unlock, setUnlock] = React.useState<UnlockState | null>(null);
+  const [openMenuPath, setOpenMenuPath] = React.useState<string | null>(null);
+  const [togglingBackupPath, setTogglingBackupPath] = React.useState<string | null>(null);
 
   const [password, setPassword] = React.useState('');
   const [otpCode, setOtpCode] = React.useState('');
@@ -252,6 +265,44 @@ export function ProjectFilesTab({ project }: { project: ProjectDto }) {
       setVerifying(false);
     }
   };
+
+  const handleToggleBackup = React.useCallback(
+    async (entry: ProjectFileEntry) => {
+      const token = tokenRef.current;
+      if (!token || togglingBackupPath) return;
+      const nextEnabled = !entry.backupBeforeDeploy;
+      setTogglingBackupPath(entry.path);
+      setOpenMenuPath(null);
+      setError(null);
+      try {
+        await api.projects.files.setBackup(project.id, token, entry.path, nextEnabled);
+        setEntries((current) =>
+          current.map((item) =>
+            item.path === entry.path ? { ...item, backupBeforeDeploy: nextEnabled } : item,
+          ),
+        );
+        void queryClient.invalidateQueries({ queryKey: ['project', project.id] });
+        void queryClient.invalidateQueries({ queryKey: ['projects'] });
+        toast.success(
+          nextEnabled
+            ? `Marked ${entry.name} for backup before deploy`
+            : `Removed ${entry.name} from deploy backups`,
+        );
+      } catch (toggleError) {
+        if (toggleError instanceof ApiError && toggleError.status === 401) {
+          await lock();
+          setError('Unlock expired. Verify your password and OTP code again.');
+        } else {
+          setError(
+            toggleError instanceof Error ? toggleError.message : 'Could not update backup setting',
+          );
+        }
+      } finally {
+        setTogglingBackupPath(null);
+      }
+    },
+    [project.id, queryClient, togglingBackupPath, lock],
+  );
 
   const handleCreateNewFile = (event: React.FormEvent) => {
     event.preventDefault();
@@ -618,47 +669,113 @@ export function ProjectFilesTab({ project }: { project: ProjectDto }) {
               ) : (
                 filteredEntries.map((entry) => {
                   const isActive = activeFile?.path === entry.path;
+                  const canToggleBackup = entry.type === 'file' && !entry.isSymlink;
+
                   return (
-                    <button
+                    <div
                       key={entry.path}
-                      type="button"
-                      disabled={entry.isSymlink}
-                      onClick={() => {
-                        if (entry.type === 'directory') {
-                          if (tokenRef.current) {
-                            setFilterQuery('');
-                            void loadDirectory(tokenRef.current, entry.path);
-                          }
-                        } else {
-                          void openFile(entry.path);
-                        }
-                      }}
                       className={cn(
-                        'flex w-full items-center justify-between gap-2 rounded px-2 py-1.5 text-left text-[11.5px] transition-colors',
+                        'group flex w-full items-center gap-1 rounded transition-colors',
                         entry.isSymlink
-                          ? 'cursor-not-allowed text-subtle/50'
+                          ? 'text-subtle/50'
                           : isActive
                             ? 'bg-accent/15 text-ink'
                             : 'text-muted hover:bg-white/[0.04] hover:text-ink',
                       )}
-                      title={entry.isSymlink ? 'Symlinks cannot be opened' : entry.path}
+                      onContextMenu={(event) => {
+                        if (!canToggleBackup) return;
+                        event.preventDefault();
+                        setOpenMenuPath(entry.path);
+                      }}
                     >
-                      <span className="flex min-w-0 items-center gap-2">
-                        {entry.isSymlink ? (
-                          <Link2 className="h-3.5 w-3.5 shrink-0 opacity-50" />
-                        ) : entry.type === 'directory' ? (
-                          <Folder className="h-3.5 w-3.5 shrink-0 text-accent/80" />
-                        ) : (
-                          <FileText className="h-3.5 w-3.5 shrink-0 text-subtle" />
+                      <button
+                        type="button"
+                        disabled={entry.isSymlink}
+                        onClick={() => {
+                          if (entry.type === 'directory') {
+                            if (tokenRef.current) {
+                              setFilterQuery('');
+                              void loadDirectory(tokenRef.current, entry.path);
+                            }
+                          } else {
+                            void openFile(entry.path);
+                          }
+                        }}
+                        className={cn(
+                          'flex min-w-0 flex-1 items-center justify-between gap-2 px-2 py-1.5 text-left text-[11.5px]',
+                          entry.isSymlink && 'cursor-not-allowed',
                         )}
-                        <span className="truncate">{entry.name}</span>
-                      </span>
-                      {entry.type === 'file' && !entry.isSymlink ? (
-                        <span className="shrink-0 font-mono text-[9px] text-subtle/70">
-                          {formatBytes(entry.size)}
+                        title={
+                          entry.isSymlink
+                            ? 'Symlinks cannot be opened'
+                            : entry.backupBeforeDeploy
+                              ? `${entry.path} (backed up before deploy)`
+                              : entry.path
+                        }
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          {entry.isSymlink ? (
+                            <Link2 className="h-3.5 w-3.5 shrink-0 opacity-50" />
+                          ) : entry.type === 'directory' ? (
+                            <Folder className="h-3.5 w-3.5 shrink-0 text-accent/80" />
+                          ) : entry.backupBeforeDeploy ? (
+                            <ShieldCheck
+                              className="h-3.5 w-3.5 shrink-0 text-success"
+                              aria-label="Backed up before deploy"
+                            />
+                          ) : (
+                            <FileText className="h-3.5 w-3.5 shrink-0 text-subtle" />
+                          )}
+                          <span className="truncate">{entry.name}</span>
                         </span>
+                        {entry.type === 'file' && !entry.isSymlink ? (
+                          <span className="shrink-0 font-mono text-[9px] text-subtle/70">
+                            {formatBytes(entry.size)}
+                          </span>
+                        ) : null}
+                      </button>
+
+                      {canToggleBackup ? (
+                        <DropdownMenu
+                          open={openMenuPath === entry.path}
+                          onOpenChange={(open) => setOpenMenuPath(open ? entry.path : null)}
+                        >
+                          <DropdownMenuTrigger asChild>
+                            <button
+                              type="button"
+                              aria-label={`Actions for ${entry.name}`}
+                              className={cn(
+                                'mr-1 grid h-6 w-6 shrink-0 place-items-center rounded text-subtle transition-opacity hover:bg-white/[0.08] hover:text-ink',
+                                openMenuPath === entry.path || entry.backupBeforeDeploy
+                                  ? 'opacity-100'
+                                  : 'opacity-0 group-hover:opacity-100 focus:opacity-100',
+                              )}
+                              onClick={(event) => event.stopPropagation()}
+                            >
+                              <MoreVertical className="h-3 w-3" />
+                            </button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-56">
+                            <DropdownMenuItem
+                              disabled={togglingBackupPath === entry.path}
+                              onSelect={() => void handleToggleBackup(entry)}
+                            >
+                              {entry.backupBeforeDeploy ? (
+                                <>
+                                  <ShieldOff className="h-3.5 w-3.5 text-warning" />
+                                  Remove backup before deploy
+                                </>
+                              ) : (
+                                <>
+                                  <ShieldCheck className="h-3.5 w-3.5 text-success" />
+                                  Mark as backup before deploy
+                                </>
+                              )}
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                       ) : null}
-                    </button>
+                    </div>
                   );
                 })
               )}

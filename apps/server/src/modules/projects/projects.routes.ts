@@ -14,6 +14,7 @@ import { readProjectEnv, writeProjectEnv } from './project-env.js';
 import {
   listProjectFiles,
   MAX_PROJECT_FILE_BYTES,
+  parseBackupFiles,
   readProjectFile,
   writeProjectFile,
 } from './project-files.js';
@@ -196,6 +197,13 @@ const filesWriteSchema = z
   .object({
     path: z.string().min(1).max(4096),
     content: z.string().max(MAX_PROJECT_FILE_BYTES),
+  })
+  .strict();
+
+const filesBackupSchema = z
+  .object({
+    path: z.string().min(1).max(4096),
+    enabled: z.boolean(),
   })
   .strict();
 
@@ -386,7 +394,23 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
     requireFilesAccess(filesTwoFactor, request, id);
     const query = parseInput(filesListQuerySchema, request.query, 'Directory path');
     reply.header('Cache-Control', 'no-store');
-    return listProjectFiles(project.installDirectory, query.path);
+    return listProjectFiles(
+      project.installDirectory,
+      query.path,
+      parseBackupFiles(project.backupFiles),
+    );
+  });
+
+  app.put('/api/projects/:id/files/backup', guard, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    assertSecureFilesTransport(request);
+    await service.getRow(id);
+    requireFilesAccess(filesTwoFactor, request, id);
+    const input = parseInput(filesBackupSchema, request.body, 'Backup file setting');
+    const updated = await service.setBackupFile(id, input.path, input.enabled);
+    app.realtimeHub.broadcastProject(updated);
+    reply.header('Cache-Control', 'no-store');
+    return { path: input.path, enabled: input.enabled, backupFiles: updated.backupFiles };
   });
 
   app.get('/api/projects/:id/files/content', guard, async (request, reply) => {

@@ -22,9 +22,11 @@ import {
 } from '../projects/executions.js';
 import { parseRunners, selectRunners } from '../projects/runners.js';
 import {
-  backupProjectEnv,
-  restoreProjectEnv,
-} from '../projects/project-env.js';
+  backupMarkedProjectFiles,
+  cleanupBackupDirectory,
+  parseBackupFiles,
+  restoreMarkedProjectFiles,
+} from '../projects/project-files.js';
 import {
   finishDeployment,
   getDeployment,
@@ -157,16 +159,20 @@ export class DeploymentManager {
           await append('system', `Step ${stepNumber}/${totalSteps}: ${message}`);
         };
 
-        const envBackupPath = request.preserveEnv
-          ? path.join(config.tmpDir, `env-preserve-${deploymentId}.bak`)
+        const backupDir = request.preserveEnv
+          ? path.join(config.tmpDir, `deploy-backup-${deploymentId}`)
           : null;
-        let preservedEnvBackup: string | null = null;
-        const restorePreservedEnv = async (message: string): Promise<void> => {
-          if (!preservedEnvBackup) return;
-          const backup = preservedEnvBackup;
-          await restoreProjectEnv(project.installDirectory, backup);
-          preservedEnvBackup = null;
-          await append('system', message);
+        let backedUpFiles: string[] = [];
+        const restoreBackedUpFiles = async (message: string): Promise<void> => {
+          if (!backupDir) return;
+          if (backedUpFiles.length === 0) {
+            await cleanupBackupDirectory(backupDir);
+            return;
+          }
+          const filesToRestore = backedUpFiles;
+          await restoreMarkedProjectFiles(project.installDirectory, backupDir, filesToRestore);
+          backedUpFiles = [];
+          await append('system', `${message} (${filesToRestore.join(', ')})`);
         };
 
         try {
@@ -176,13 +182,29 @@ export class DeploymentManager {
             null,
             `Deployment ${deploymentId.slice(0, 8)} started (${trigger}, branch ${project.branch}).`,
           );
-          if (envBackupPath) {
-            const backedUp = await backupProjectEnv(project.installDirectory, envBackupPath);
-            if (backedUp) {
-              preservedEnvBackup = envBackupPath;
-              await append('system', 'Preserved project .env before checkout.');
+          if (backupDir) {
+            const markedFiles = parseBackupFiles(project.backupFiles);
+            if (markedFiles.length === 0) {
+              await append('system', 'No files are marked for backup before deploy.');
             } else {
-              await append('system', 'No .env file to preserve.');
+              const result = await backupMarkedProjectFiles(
+                project.installDirectory,
+                backupDir,
+                markedFiles,
+              );
+              backedUpFiles = result.backedUp;
+              if (result.backedUp.length > 0) {
+                await append(
+                  'system',
+                  `Backed up ${result.backedUp.length} marked file(s) before checkout: ${result.backedUp.join(', ')}`,
+                );
+              }
+              if (result.missing.length > 0) {
+                await append(
+                  'system',
+                  `Skipped missing marked file(s): ${result.missing.join(', ')}`,
+                );
+              }
             }
           }
           const directory = project.installDirectory;
@@ -233,7 +255,7 @@ export class DeploymentManager {
             });
           }
 
-          await restorePreservedEnv('Restored project .env after checkout.');
+          await restoreBackedUpFiles('Restored marked backup file(s) after checkout and cleaned up backups.');
 
           for (const [index, execution] of oneShotExecutions.entries()) {
             await nextStep(
@@ -308,18 +330,23 @@ export class DeploymentManager {
           events.emit('projectChanged', project.id);
           return toDeploymentDto(finished ?? currentDeployment!, project.name);
         } catch (error) {
-          if (preservedEnvBackup) {
-            const backup = preservedEnvBackup;
+          if (backupDir && backedUpFiles.length > 0) {
+            const filesToRestore = backedUpFiles;
             try {
-              await restoreProjectEnv(project.installDirectory, backup);
-              preservedEnvBackup = null;
-              await append('system', 'Restored project .env after failed deployment.');
+              await restoreMarkedProjectFiles(project.installDirectory, backupDir, filesToRestore);
+              backedUpFiles = [];
+              await append(
+                'system',
+                `Restored marked backup file(s) after failed deployment and cleaned up backups (${filesToRestore.join(', ')}).`,
+              );
             } catch (restoreError) {
               await append(
                 'stderr',
-                `Could not restore preserved .env. Backup kept at ${backup}: ${errorMessage(restoreError)}`,
+                `Could not restore backed-up file(s). Backups kept at ${backupDir}: ${errorMessage(restoreError)}`,
               );
             }
+          } else if (backupDir) {
+            await cleanupBackupDirectory(backupDir);
           }
           const message = cleanLogLine(errorMessage(error), secrets);
           await append('stderr', `Deployment failed: ${message}`);

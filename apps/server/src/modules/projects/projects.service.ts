@@ -61,6 +61,11 @@ import {
 } from './dependencies.js';
 import { readProjectReadme } from './readme.js';
 import {
+  normalizeProjectRelativeFilePath,
+  parseBackupFiles,
+  serializeBackupFiles,
+} from './project-files.js';
+import {
   deleteProjectRow,
   findProjectByDirectory,
   findProjectByName,
@@ -109,6 +114,22 @@ export class ProjectsService {
   async readReadme(id: string): Promise<ProjectReadmeResponse> {
     const row = await this.getRow(id);
     return readProjectReadme(row.installDirectory);
+  }
+
+  async setBackupFile(id: string, filePath: string, enabled: boolean): Promise<ProjectDto> {
+    const row = await this.getRow(id);
+    const normalized = normalizeProjectRelativeFilePath(filePath);
+    const current = new Set(parseBackupFiles(row.backupFiles));
+    if (enabled) {
+      current.add(normalized);
+    } else {
+      current.delete(normalized);
+    }
+    const updated = await updateProjectRow(id, {
+      backupFiles: serializeBackupFiles(Array.from(current)),
+    });
+    if (!updated) throw new AppError('Project not found', { statusCode: 404, code: 'not_found' });
+    return this.toDto(updated);
   }
 
   /**
@@ -181,6 +202,7 @@ export class ProjectsService {
       runners: serializeRunners(runners),
       manualExecutions: serializeManualExecutions(manualExecutions),
       dependencies: serializeDependencies(dependencies),
+      backupFiles: '[]',
       environmentVariables: encryptJson(environment),
       port,
       desiredState: 'stopped',
@@ -593,6 +615,7 @@ export class ProjectsService {
       runners: parseRunners(row.runners),
       manualExecutions: parseManualExecutions(row.manualExecutions),
       dependencies: parseDependencies(row.dependencies),
+      backupFiles: parseBackupFiles(row.backupFiles),
       environmentVariables: this.maskedEnvironment(row),
       port: row.port,
       desiredState: row.desiredState,
