@@ -82,7 +82,7 @@ export function ProjectFilesTab({ project }: { project: ProjectDto }) {
   const [newFilePath, setNewFilePath] = React.useState('');
 
   const [error, setError] = React.useState<string | null>(null);
-  const tokenRef = React.useRef<string | null>(getProjectFilesToken(project.id));
+  const tokenRef = React.useRef<string | null>(getProjectFilesToken());
 
   const secureTransport = React.useMemo(() => {
     if (typeof window === 'undefined') return true;
@@ -90,7 +90,7 @@ export function ProjectFilesTab({ project }: { project: ProjectDto }) {
   }, []);
 
   const refreshStatus = React.useCallback(async () => {
-    const stored = tokenRef.current ?? getProjectFilesToken(project.id);
+    const stored = tokenRef.current ?? getProjectFilesToken();
     try {
       const data = await api.projects.files.status(project.id, stored);
       setStatus(data);
@@ -99,7 +99,7 @@ export function ProjectFilesTab({ project }: { project: ProjectDto }) {
         setUnlock({ token: stored, expiresAt: data.unlockExpiresAt });
       } else if (stored) {
         tokenRef.current = null;
-        setProjectFilesToken(project.id, null);
+        setProjectFilesToken(null);
         setUnlock(null);
       }
     } catch {
@@ -110,7 +110,7 @@ export function ProjectFilesTab({ project }: { project: ProjectDto }) {
   }, [project.id]);
 
   React.useEffect(() => {
-    tokenRef.current = getProjectFilesToken(project.id);
+    tokenRef.current = getProjectFilesToken();
     void refreshStatus();
   }, [project.id, refreshStatus]);
 
@@ -123,7 +123,7 @@ export function ProjectFilesTab({ project }: { project: ProjectDto }) {
   const lock = React.useCallback(async () => {
     const token = tokenRef.current;
     tokenRef.current = null;
-    setProjectFilesToken(project.id, null);
+    setProjectFilesToken(null);
     setUnlock(null);
     setPassword('');
     setOtpCode('');
@@ -262,7 +262,7 @@ export function ProjectFilesTab({ project }: { project: ProjectDto }) {
     try {
       const result = await api.projects.files.verifyCode(project.id, otpCode.trim());
       tokenRef.current = result.token;
-      setProjectFilesToken(project.id, result.token);
+      setProjectFilesToken(result.token);
       setUnlock(result);
       setPassword('');
       setOtpCode('');
@@ -407,8 +407,8 @@ export function ProjectFilesTab({ project }: { project: ProjectDto }) {
                   <p className="mt-1 text-warning/75">
                     Confirm your admin password to send a new 6-digit code to{' '}
                     <span className="font-mono text-warning">{status.configuredEmail}</span>. The
-                    unlock token stays valid for 5 minutes across tab switches, or until you lock
-                    it manually.
+                    unlock token works across all projects for 5 minutes, or until you lock it
+                    manually.
                   </p>
                 </div>
 

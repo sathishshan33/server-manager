@@ -327,7 +327,6 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
     reply.header('Cache-Control', 'no-store');
     return filesTwoFactor.getStatus(
       request.user?.sessionId ?? '',
-      id,
       config.firewallTwoFactorEmail,
       filesToken(request),
     );
@@ -354,7 +353,6 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
       reply.header('Cache-Control', 'no-store');
       return filesTwoFactor.sendCode(
         user.sessionId,
-        id,
         project.name,
         config.firewallTwoFactorEmail,
       );
@@ -375,14 +373,14 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
       const user = request.user;
       if (!user) throw new UnauthorizedError();
       reply.header('Cache-Control', 'no-store');
-      return filesTwoFactor.verifyCode(user.sessionId, id, code);
+      return filesTwoFactor.verifyCode(user.sessionId, code);
     },
   );
 
   app.post('/api/projects/:id/files/lock', guard, async (request, reply) => {
     const { id } = request.params as { id: string };
     await service.get(id);
-    filesTwoFactor.revokeToken(request.user?.sessionId ?? '', id, filesToken(request));
+    filesTwoFactor.revokeToken(request.user?.sessionId ?? '', filesToken(request));
     reply.header('Cache-Control', 'no-store');
     return { ok: true };
   });
@@ -391,7 +389,7 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
     const { id } = request.params as { id: string };
     assertSecureFilesTransport(request);
     const project = await service.getRow(id);
-    requireFilesAccess(filesTwoFactor, request, id);
+    requireFilesAccess(filesTwoFactor, request);
     const query = parseInput(filesListQuerySchema, request.query, 'Directory path');
     reply.header('Cache-Control', 'no-store');
     return listProjectFiles(
@@ -405,7 +403,7 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
     const { id } = request.params as { id: string };
     assertSecureFilesTransport(request);
     await service.getRow(id);
-    requireFilesAccess(filesTwoFactor, request, id);
+    requireFilesAccess(filesTwoFactor, request);
     const input = parseInput(filesBackupSchema, request.body, 'Backup file setting');
     const updated = await service.setBackupFile(id, input.path, input.enabled);
     app.realtimeHub.broadcastProject(updated);
@@ -417,7 +415,7 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
     const { id } = request.params as { id: string };
     assertSecureFilesTransport(request);
     const project = await service.getRow(id);
-    requireFilesAccess(filesTwoFactor, request, id);
+    requireFilesAccess(filesTwoFactor, request);
     const query = parseInput(filesContentQuerySchema, request.query, 'File path');
     reply.header('Cache-Control', 'no-store');
     return readProjectFile(project.installDirectory, query.path);
@@ -430,7 +428,7 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
       const { id } = request.params as { id: string };
       assertSecureFilesTransport(request);
       const project = await service.getRow(id);
-      requireFilesAccess(filesTwoFactor, request, id);
+      requireFilesAccess(filesTwoFactor, request);
       const input = parseInput(filesWriteSchema, request.body, 'Project file');
       reply.header('Cache-Control', 'no-store');
       return writeProjectFile(project.installDirectory, input.path, input.content);
@@ -657,10 +655,9 @@ function assertSecureFilesTransport(request: FastifyRequest): void {
 function requireFilesAccess(
   filesTwoFactor: ProjectFilesTwoFactorService,
   request: FastifyRequest,
-  projectId: string,
 ): void {
   const token = filesToken(request);
-  if (!filesTwoFactor.verifyToken(request.user?.sessionId ?? '', projectId, token)) {
+  if (!filesTwoFactor.verifyToken(request.user?.sessionId ?? '', token)) {
     throw new UnauthorizedError('Verify your password and OTP code to unlock Files again');
   }
 }

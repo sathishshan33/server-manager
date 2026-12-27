@@ -16,7 +16,6 @@ const MAX_VERIFY_ATTEMPTS = 5;
 
 interface PendingChallenge {
   sessionId: string;
-  projectId: string;
   codeHash: string;
   expiresAt: number;
   resendAvailableAt: number;
@@ -25,12 +24,7 @@ interface PendingChallenge {
 
 interface UnlockGrant {
   sessionId: string;
-  projectId: string;
   expiresAt: number;
-}
-
-function challengeKey(sessionId: string, projectId: string): string {
-  return `${sessionId}:${projectId}`;
 }
 
 export class ProjectFilesTwoFactorService {
@@ -49,24 +43,18 @@ export class ProjectFilesTwoFactorService {
 
   getStatus(
     sessionId: string,
-    projectId: string,
     configuredEmail: string,
     tokenHeader?: string,
   ): ProjectFilesUnlockStatusResponse {
     this.prune();
     const now = Date.now();
     const trimmedEmail = configuredEmail.trim();
-    const challenge = this.challenges.get(challengeKey(sessionId, projectId));
+    const challenge = this.challenges.get(sessionId);
 
     let unlockExpiresAt: number | null = null;
     if (tokenHeader) {
       const grant = this.tokens.get(hashToken(tokenHeader));
-      if (
-        grant &&
-        grant.sessionId === sessionId &&
-        grant.projectId === projectId &&
-        grant.expiresAt > now
-      ) {
+      if (grant && grant.sessionId === sessionId && grant.expiresAt > now) {
         unlockExpiresAt = grant.expiresAt;
       }
     }
@@ -88,7 +76,6 @@ export class ProjectFilesTwoFactorService {
 
   async sendCode(
     sessionId: string,
-    projectId: string,
     projectName: string,
     configuredEmail: string,
   ): Promise<ProjectFilesUnlockSendResponse> {
@@ -101,8 +88,7 @@ export class ProjectFilesTwoFactorService {
     }
 
     const now = Date.now();
-    const key = challengeKey(sessionId, projectId);
-    const existing = this.challenges.get(key);
+    const existing = this.challenges.get(sessionId);
     if (existing && existing.expiresAt > now && existing.resendAvailableAt > now) {
       const waitSeconds = Math.ceil((existing.resendAvailableAt - now) / 1000);
       throw new AppError(`Please wait ${waitSeconds}s before requesting a new code`, {
@@ -117,9 +103,8 @@ export class ProjectFilesTwoFactorService {
 
     await sendProjectFilesTwoFactorEmail(email, code, projectName);
 
-    this.challenges.set(key, {
+    this.challenges.set(sessionId, {
       sessionId,
-      projectId,
       codeHash: hashToken(code),
       expiresAt,
       resendAvailableAt,
@@ -133,17 +118,12 @@ export class ProjectFilesTwoFactorService {
     };
   }
 
-  verifyCode(
-    sessionId: string,
-    projectId: string,
-    code: string,
-  ): ProjectFilesUnlockVerifyResponse {
+  verifyCode(sessionId: string, code: string): ProjectFilesUnlockVerifyResponse {
     this.prune();
     const now = Date.now();
-    const key = challengeKey(sessionId, projectId);
-    const challenge = this.challenges.get(key);
+    const challenge = this.challenges.get(sessionId);
     if (!challenge || challenge.expiresAt <= now) {
-      this.challenges.delete(key);
+      this.challenges.delete(sessionId);
       throw new UnauthorizedError('Verification code expired or not requested. Send a new code.');
     }
 
@@ -159,16 +139,16 @@ export class ProjectFilesTwoFactorService {
     if (!matches) {
       challenge.attempts += 1;
       if (challenge.attempts >= MAX_VERIFY_ATTEMPTS) {
-        this.challenges.delete(key);
+        this.challenges.delete(sessionId);
         throw new UnauthorizedError('Too many invalid attempts. Request a new 6-digit code.');
       }
       throw new UnauthorizedError('Invalid 6-digit verification code');
     }
 
-    this.challenges.delete(key);
+    this.challenges.delete(sessionId);
     const token = newSessionToken();
     const expiresAt = now + UNLOCK_TTL_MS;
-    this.tokens.set(hashToken(token), { sessionId, projectId, expiresAt });
+    this.tokens.set(hashToken(token), { sessionId, expiresAt });
 
     return {
       token,
@@ -176,21 +156,21 @@ export class ProjectFilesTwoFactorService {
     };
   }
 
-  verifyToken(sessionId: string, projectId: string, token: string | undefined): boolean {
+  verifyToken(sessionId: string, token: string | undefined): boolean {
     if (!token) return false;
     this.prune();
     const grant = this.tokens.get(hashToken(token));
     if (!grant) return false;
     if (grant.expiresAt <= Date.now()) return false;
-    return grant.sessionId === sessionId && grant.projectId === projectId;
+    return grant.sessionId === sessionId;
   }
 
-  revokeToken(sessionId: string, projectId: string, token: string | undefined): void {
-    this.challenges.delete(challengeKey(sessionId, projectId));
+  revokeToken(sessionId: string, token: string | undefined): void {
+    this.challenges.delete(sessionId);
     if (!token) return;
     const key = hashToken(token);
     const grant = this.tokens.get(key);
-    if (grant && grant.sessionId === sessionId && grant.projectId === projectId) {
+    if (grant && grant.sessionId === sessionId) {
       this.tokens.delete(key);
     }
   }

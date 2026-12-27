@@ -109,7 +109,7 @@ function jsonBody(value: unknown): string {
 }
 
 const FIREWALL_TOKEN_STORAGE_KEY = 'sm:firewall-token';
-const PROJECT_FILES_TOKEN_PREFIX = 'sm:project-files-token:';
+const PROJECT_FILES_TOKEN_STORAGE_KEY = 'sm:project-files-token';
 
 function readSessionToken(key: string): string | null {
   try {
@@ -143,12 +143,12 @@ export function setFirewallToken(token: string | null): void {
   writeSessionToken(FIREWALL_TOKEN_STORAGE_KEY, token);
 }
 
-export function getProjectFilesToken(projectId: string): string | null {
-  return readSessionToken(`${PROJECT_FILES_TOKEN_PREFIX}${projectId}`);
+export function getProjectFilesToken(): string | null {
+  return readSessionToken(PROJECT_FILES_TOKEN_STORAGE_KEY);
 }
 
-export function setProjectFilesToken(projectId: string, token: string | null): void {
-  writeSessionToken(`${PROJECT_FILES_TOKEN_PREFIX}${projectId}`, token);
+export function setProjectFilesToken(token: string | null): void {
+  writeSessionToken(PROJECT_FILES_TOKEN_STORAGE_KEY, token);
 }
 
 function firewallHeaders(): Record<string, string> {
