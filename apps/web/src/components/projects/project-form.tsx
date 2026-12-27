@@ -467,7 +467,7 @@ export function ProjectForm({
       <SectionCard
         key={`source-${sectionResetKey}`}
         collapsible
-        defaultOpen={forceAllOpen ?? true}
+        defaultOpen={forceAllOpen ?? false}
         badge={
           <span className="rounded border border-line bg-white/[0.04] px-1.5 py-px font-mono text-[9px] uppercase text-subtle">
             {values.sourceType}
@@ -603,7 +603,7 @@ export function ProjectForm({
       <SectionCard
         key={`executions-${sectionResetKey}`}
         collapsible
-        defaultOpen={forceAllOpen ?? (!project || values.executions.length > 0)}
+        defaultOpen={forceAllOpen ?? false}
         badge={
           <span className="rounded border border-line bg-white/[0.04] px-1.5 py-px font-mono text-[9px] text-subtle">
             {values.executions.length}
@@ -703,7 +703,7 @@ export function ProjectForm({
       <SectionCard
         key={`runners-${sectionResetKey}`}
         collapsible
-        defaultOpen={forceAllOpen ?? true}
+        defaultOpen={forceAllOpen ?? false}
         badge={
           <span className="rounded border border-accent/30 bg-accent/10 px-1.5 py-px font-mono text-[9px] text-accent">
             {values.runners.length} {values.runners.length === 1 ? 'runner' : 'runners'}

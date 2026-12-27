@@ -131,7 +131,7 @@ export function ProjectConfigurationTab({ project }: { project: ProjectDto }) {
       {project.manualExecutions?.length > 0 ? (
         <SectionCard
           collapsible
-          defaultOpen={true}
+          defaultOpen={false}
           badge={
             <span className="rounded border border-line bg-white/[0.04] px-1.5 py-px font-mono text-[9px] text-subtle">
               {project.manualExecutions.length}
