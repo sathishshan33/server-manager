@@ -268,10 +268,10 @@ export const api = {
         request<ProjectFilesUnlockStatusResponse>(`/api/projects/${id}/files/unlock/status`, {
           headers: token ? { 'x-project-files-token': token } : {},
         }),
-      sendCode: (id: string, password: string) =>
+      sendCode: (id: string) =>
         request<ProjectFilesUnlockSendResponse>(`/api/projects/${id}/files/unlock/send`, {
           method: 'POST',
-          body: jsonBody({ password }),
+          body: jsonBody({}),
         }),
       verifyCode: (id: string, code: string) =>
         request<ProjectFilesUnlockVerifyResponse>(`/api/projects/${id}/files/unlock/verify`, {

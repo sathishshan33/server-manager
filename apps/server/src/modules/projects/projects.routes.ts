@@ -339,12 +339,6 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
       const { id } = request.params as { id: string };
       assertSecureFilesTransport(request);
       const project = await service.get(id);
-      const input = parseInput(envUnlockSchema, request.body, 'Unlock request');
-      const valid = await app.authService.verifyPassword(input.password, request.ip);
-      if (!valid) {
-        request.log.warn({ projectId: id, ip: request.ip }, 'failed project files unlock password');
-        throw new UnauthorizedError('Invalid password');
-      }
       const user = request.user;
       if (!user) throw new UnauthorizedError();
       reply.header('Cache-Control', 'no-store');

@@ -61,7 +61,6 @@ export function ProjectFilesTab({ project }: { project: ProjectDto }) {
   const [openMenuPath, setOpenMenuPath] = React.useState<string | null>(null);
   const [togglingBackupPath, setTogglingBackupPath] = React.useState<string | null>(null);
 
-  const [password, setPassword] = React.useState('');
   const [otpCode, setOtpCode] = React.useState('');
   const [sendingCode, setSendingCode] = React.useState(false);
   const [verifying, setVerifying] = React.useState(false);
@@ -125,7 +124,6 @@ export function ProjectFilesTab({ project }: { project: ProjectDto }) {
     tokenRef.current = null;
     setProjectFilesToken(null);
     setUnlock(null);
-    setPassword('');
     setOtpCode('');
     setCurrentDir('');
     setEntries([]);
@@ -160,7 +158,7 @@ export function ProjectFilesTab({ project }: { project: ProjectDto }) {
       } catch (loadError) {
         if (loadError instanceof ApiError && loadError.status === 401) {
           await lock();
-          setError('Unlock expired. Verify your password and OTP code again.');
+          setError('Unlock expired. Verify a new OTP code to continue.');
         } else {
           setError(loadError instanceof Error ? loadError.message : 'Could not list project files');
         }
@@ -188,7 +186,7 @@ export function ProjectFilesTab({ project }: { project: ProjectDto }) {
       } catch (loadError) {
         if (loadError instanceof ApiError && loadError.status === 401) {
           await lock();
-          setError('Unlock expired. Verify your password and OTP code again.');
+          setError('Unlock expired. Verify a new OTP code to continue.');
         } else {
           setError(loadError instanceof Error ? loadError.message : 'Could not open file');
         }
@@ -223,13 +221,12 @@ export function ProjectFilesTab({ project }: { project: ProjectDto }) {
     }
   }, [project.id, activeFile, draft, saving, currentDir, loadDirectory, lock]);
 
-  const handleSendCode = async (event?: React.FormEvent) => {
-    event?.preventDefault();
-    if (!password || sendingCode) return;
+  const handleSendCode = async () => {
+    if (sendingCode) return;
     setSendingCode(true);
     setError(null);
     try {
-      const res = await api.projects.files.sendCode(project.id, password);
+      const res = await api.projects.files.sendCode(project.id);
       setOtpCode('');
       setStatus((prev) =>
         prev
@@ -264,7 +261,6 @@ export function ProjectFilesTab({ project }: { project: ProjectDto }) {
       tokenRef.current = result.token;
       setProjectFilesToken(result.token);
       setUnlock(result);
-      setPassword('');
       setOtpCode('');
       toast.success('Project files unlocked');
     } catch (verifyError) {
@@ -299,7 +295,7 @@ export function ProjectFilesTab({ project }: { project: ProjectDto }) {
       } catch (toggleError) {
         if (toggleError instanceof ApiError && toggleError.status === 401) {
           await lock();
-          setError('Unlock expired. Verify your password and OTP code again.');
+          setError('Unlock expired. Verify a new OTP code to continue.');
         } else {
           setError(
             toggleError instanceof Error ? toggleError.message : 'Could not update backup setting',
@@ -358,7 +354,7 @@ export function ProjectFilesTab({ project }: { project: ProjectDto }) {
               <div>
                 <CardTitle>Protected project files</CardTitle>
                 <p className="mt-0.5 text-[10.5px] leading-5 text-subtle">
-                  Password and a fresh email OTP are required to browse or edit project files.
+                  A fresh email OTP is required to browse or edit project files.
                 </p>
               </div>
             </div>
@@ -372,7 +368,7 @@ export function ProjectFilesTab({ project }: { project: ProjectDto }) {
                 </div>
                 <p className="mt-1 text-danger/75">
                   This page is running over plain HTTP. Unlocking or editing project files would
-                  send your password and file contents unencrypted. Open Server-manager over HTTPS
+                  send your OTP and file contents unencrypted. Open Server-manager over HTTPS
                   (or localhost) to continue.
                 </p>
               </div>
@@ -405,32 +401,23 @@ export function ProjectFilesTab({ project }: { project: ProjectDto }) {
                     Two-step verification required
                   </div>
                   <p className="mt-1 text-warning/75">
-                    Confirm your admin password to send a new 6-digit code to{' '}
-                    <span className="font-mono text-warning">{status.configuredEmail}</span>. The
-                    unlock token works across all projects for 5 minutes, or until you lock it
-                    manually.
+                    Send a new 6-digit code to{' '}
+                    <span className="font-mono text-warning">{status.configuredEmail}</span>. You
+                    have 2 minutes to verify before the code expires. The unlock token works across
+                    all projects for 5 minutes, or until you lock it manually.
                   </p>
                 </div>
 
                 {!hasActiveChallenge && !challengeExpired ? (
-                  <form onSubmit={(event) => void handleSendCode(event)} className="space-y-3">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="files-unlock-password">Admin password</Label>
-                      <Input
-                        id="files-unlock-password"
-                        type="password"
-                        value={password}
-                        onChange={(event) => setPassword(event.target.value)}
-                        placeholder="Enter your password"
-                        autoComplete="current-password"
-                        autoFocus
-                      />
-                    </div>
-                    <Button type="submit" className="w-full" disabled={!password || sendingCode}>
-                      <Mail className="h-3.5 w-3.5" />
-                      {sendingCode ? 'Verifying & sending code...' : 'Verify password & send OTP'}
-                    </Button>
-                  </form>
+                  <Button
+                    type="button"
+                    className="w-full"
+                    disabled={sendingCode}
+                    onClick={() => void handleSendCode()}
+                  >
+                    <Mail className="h-3.5 w-3.5" />
+                    {sendingCode ? 'Sending code...' : 'Send 6-digit code'}
+                  </Button>
                 ) : (
                   <form onSubmit={(event) => void handleVerify(event)} className="space-y-3">
                     <div className="flex items-center justify-between rounded-md border border-line bg-[#0a0c0f] px-3 py-2">
@@ -476,11 +463,7 @@ export function ProjectFilesTab({ project }: { project: ProjectDto }) {
                       <Button
                         type="button"
                         variant="outline"
-                        disabled={
-                          sendingCode ||
-                          !password ||
-                          (hasActiveChallenge && resendRemainingMs > 0)
-                        }
+                        disabled={sendingCode || (hasActiveChallenge && resendRemainingMs > 0)}
                         onClick={() => void handleSendCode()}
                       >
                         {hasActiveChallenge && resendRemainingMs > 0
@@ -488,23 +471,6 @@ export function ProjectFilesTab({ project }: { project: ProjectDto }) {
                           : 'Resend code'}
                       </Button>
                     </div>
-
-                    {!password ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setStatus((prev) =>
-                            prev
-                              ? { ...prev, challengePending: false, challengeExpiresAt: null }
-                              : prev,
-                          );
-                          setOtpCode('');
-                        }}
-                        className="text-[10.5px] text-subtle underline-offset-2 hover:text-ink hover:underline"
-                      >
-                        Need a new code? Re-enter password
-                      </button>
-                    ) : null}
                   </form>
                 )}
 
