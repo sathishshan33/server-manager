@@ -156,7 +156,6 @@ name).
     { "id": "uuid", "label": "Start", "command": "npm start", "runner": true }
   ],
   "environmentVariables": { "API_KEY": "••••••••" },
-  "port": 3000,
   "desiredState": "running",
   "restartPolicy": "on-failure",
   "maxRestarts": 5,
@@ -222,7 +221,6 @@ set returns `409` so stale clients cannot drop or duplicate rows.
     { "label": "Start", "command": "npm start", "workingDirectory": "packages/api", "runner": true }
   ],
   "environmentVariables": { "PORT": "3000" },
-  "port": 3000,
   "restartPolicy": "on-failure",
   "maxRestarts": 5,
   "restartDelayMs": 2000,

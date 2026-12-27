@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { config } from '../src/config.js';
-import { isPathInside, normalizeBranch, normalizePort, validateProjectDirectory } from '../src/lib/paths.js';
+import { isPathInside, normalizeBranch, validateProjectDirectory } from '../src/lib/paths.js';
 import { ValidationError } from '../src/lib/errors.js';
 
 describe('path and input safety', () => {
@@ -41,12 +41,5 @@ describe('path and input safety', () => {
     expect(() => normalizeBranch('main..backup')).toThrow(ValidationError);
     expect(() => normalizeBranch('main with space')).toThrow(ValidationError);
     expect(normalizeBranch('feature/server-manager-1')).toBe('feature/server-manager-1');
-  });
-
-  it('validates ports', () => {
-    expect(normalizePort(3000)).toBe(3000);
-    expect(normalizePort(null)).toBe(null);
-    expect(() => normalizePort(0)).toThrow(ValidationError);
-    expect(() => normalizePort(70_000)).toThrow(ValidationError);
   });
 });

@@ -28,7 +28,6 @@ import { logger } from '../../lib/logger.js';
 import {
   assertSafeLocalDeletion,
   normalizeBranch,
-  normalizePort,
   validateLocalProjectDirectory,
   validateProjectDirectory,
 } from '../../lib/paths.js';
@@ -182,7 +181,6 @@ export class ProjectsService {
       normalizeDependencies(input.dependencies),
     );
     const environment = validateEnvironmentVariables(input.environmentVariables);
-    const port = normalizePort(input.port);
     const restartPolicy = input.restartPolicy ?? 'on-failure';
     if (!RESTART_POLICIES.includes(restartPolicy)) {
       throw new ValidationError('Invalid restart policy');
@@ -204,7 +202,6 @@ export class ProjectsService {
       dependencies: serializeDependencies(dependencies),
       backupFiles: '[]',
       environmentVariables: encryptJson(environment),
-      port,
       desiredState: 'stopped',
       restartPolicy,
       maxRestarts: clamp(input.maxRestarts ?? 5, 0, 100),
@@ -307,7 +304,6 @@ export class ProjectsService {
         mergeMaskedEnvironment(this.safeEnvironment(existing), input.environmentVariables),
       );
     }
-    if (input.port !== undefined) patch.port = normalizePort(input.port);
     if (input.restartPolicy !== undefined) patch.restartPolicy = input.restartPolicy;
     if (input.maxRestarts !== undefined) patch.maxRestarts = clamp(input.maxRestarts, 0, 100);
     if (input.restartDelayMs !== undefined)
@@ -617,7 +613,6 @@ export class ProjectsService {
       dependencies: parseDependencies(row.dependencies),
       backupFiles: parseBackupFiles(row.backupFiles),
       environmentVariables: this.maskedEnvironment(row),
-      port: row.port,
       desiredState: row.desiredState,
       restartPolicy: row.restartPolicy,
       maxRestarts: row.maxRestarts,

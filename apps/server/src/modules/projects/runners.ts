@@ -7,7 +7,6 @@ import type {
 import { assertValidCommand } from '../../lib/command.js';
 import { newId } from '../../lib/crypto.js';
 import { AppError, ValidationError } from '../../lib/errors.js';
-import { normalizePort } from '../../lib/paths.js';
 import { normalizeWorkingDirectory } from './executions.js';
 
 export const MAX_RUNNERS = 50;
@@ -36,13 +35,12 @@ export function normalizeRunners(input: ProjectRunnerInput[]): ProjectRunner[] {
     }
     assertValidCommand(command, `Runner "${label}"`);
     const workingDirectory = normalizeWorkingDirectory(entry.workingDirectory);
-    const port = normalizePort(entry.port);
 
     let id = (entry.id ?? '').trim() || newId();
     if (seenIds.has(id)) id = newId();
     seenIds.add(id);
 
-    return { id, label, command, workingDirectory, port };
+    return { id, label, command, workingDirectory };
   });
 }
 
@@ -78,11 +76,7 @@ export function parseRunners(raw: string | null | undefined): ProjectRunner[] {
         : `Runner ${index + 1}`;
     const workingDirectory =
       typeof record.workingDirectory === 'string' ? record.workingDirectory : '';
-    const port =
-      typeof record.port === 'number' && Number.isInteger(record.port) && record.port >= 1 && record.port <= 65535
-        ? record.port
-        : null;
-    result.push({ id, label, command, workingDirectory, port });
+    result.push({ id, label, command, workingDirectory });
   }
   return result;
 }
@@ -106,7 +100,6 @@ export function aggregateRunnerStatuses(statuses: ProjectStatus[]): ProjectStatu
  */
 export function extractLegacyRunners(
   executionsRaw: string,
-  projectPort: number | null,
 ): { runners: ProjectRunner[]; executions: ProjectExecution[] } | null {
   let value: unknown;
   try {
@@ -141,7 +134,6 @@ export function extractLegacyRunners(
         label,
         command,
         workingDirectory,
-        port: null,
       });
     } else {
       remainingExecutions.push({
@@ -154,11 +146,6 @@ export function extractLegacyRunners(
   }
 
   if (legacyRunners.length === 0) return null;
-
-  // Inherit the shared project port when migrating a single legacy runner.
-  if (legacyRunners.length === 1 && projectPort !== null) {
-    legacyRunners[0]!.port = projectPort;
-  }
 
   return { runners: legacyRunners, executions: remainingExecutions };
 }

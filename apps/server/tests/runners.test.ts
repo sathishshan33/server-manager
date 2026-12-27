@@ -11,7 +11,7 @@ import {
 describe('project runners', () => {
   it('validates and fills defaults while preserving order', () => {
     const runners = normalizeRunners([
-      { command: 'npm start', port: 3000 },
+      { command: 'npm start' },
       { id: 'worker-id', label: 'Worker', command: 'node worker.js', workingDirectory: 'packages/worker/' },
     ]);
 
@@ -20,7 +20,6 @@ describe('project runners', () => {
       label: 'Runner 1',
       command: 'npm start',
       workingDirectory: '',
-      port: 3000,
     });
     expect(runners[0]?.id).toBeTruthy();
     expect(runners[1]).toEqual({
@@ -28,23 +27,21 @@ describe('project runners', () => {
       label: 'Worker',
       command: 'node worker.js',
       workingDirectory: 'packages/worker',
-      port: null,
     });
   });
 
-  it('rejects empty runner list, invalid commands, and invalid ports', () => {
+  it('rejects empty runner list and invalid commands', () => {
     expect(() => normalizeRunners([])).toThrow(/at least one runner/i);
     expect(() => normalizeRunners([{ command: '   ' }])).toThrow(/needs a command/i);
     expect(() => normalizeRunners([{ command: 'npm start && echo done' }])).toThrow(/metacharacters/i);
     expect(() => normalizeRunners([{ command: 'npm start', workingDirectory: '../outside' }])).toThrow(
       /leave/i,
     );
-    expect(() => normalizeRunners([{ command: 'npm start', port: 70000 }])).toThrow(/port/i);
   });
 
   it('round-trips runners through storage and handles malformed values', () => {
     const runners = normalizeRunners([
-      { label: 'API', command: 'node api.js', port: 4000 },
+      { label: 'API', command: 'node api.js' },
       { label: 'Worker', command: 'node worker.js' },
     ]);
     expect(parseRunners(serializeRunners(runners))).toEqual(runners);
@@ -53,17 +50,17 @@ describe('project runners', () => {
     expect(parseRunners('not json')).toEqual([]);
   });
 
-  it('extracts legacy runner:true executions and inherits project port for single runner', () => {
+  it('extracts legacy runner:true executions', () => {
     const legacy = JSON.stringify([
       { id: 'install', label: 'Install', command: 'npm ci', workingDirectory: '', runner: false },
       { id: 'build', label: 'Build', command: 'npm run build', workingDirectory: '', runner: false },
       { id: 'start', label: 'Start', command: 'npm start', workingDirectory: 'app', runner: true },
     ]);
 
-    const extracted = extractLegacyRunners(legacy, 8080);
+    const extracted = extractLegacyRunners(legacy);
     expect(extracted).not.toBeNull();
     expect(extracted!.runners).toEqual([
-      { id: 'start', label: 'Start', command: 'npm start', workingDirectory: 'app', port: 8080 },
+      { id: 'start', label: 'Start', command: 'npm start', workingDirectory: 'app' },
     ]);
     expect(extracted!.executions).toEqual([
       { id: 'install', label: 'Install', command: 'npm ci', workingDirectory: '' },
@@ -75,7 +72,7 @@ describe('project runners', () => {
     const clean = JSON.stringify([
       { id: 'build', label: 'Build', command: 'npm run build', workingDirectory: '' },
     ]);
-    expect(extractLegacyRunners(clean, 3000)).toBeNull();
+    expect(extractLegacyRunners(clean)).toBeNull();
   });
 
   it('aggregates mixed runner statuses with correct priority', () => {

@@ -126,9 +126,6 @@ export function RunnerSelectDialog({
                       <span className="truncate text-[12px] font-medium text-ink">
                         {runner.label}
                       </span>
-                      {runner.port ? (
-                        <span className="font-mono text-[9.5px] text-subtle">:{runner.port}</span>
-                      ) : null}
                       {rt ? (
                         <span className="ml-auto shrink-0">
                           <StatusBadge status={rt.status} />

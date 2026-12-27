@@ -47,7 +47,6 @@ export interface ProcessRuntimeInternal {
   runnerLabel: string;
   runnerCommand: string;
   runnerWorkingDirectory: string;
-  runnerPort: number | null;
   status: ProjectStatus;
   pid: number | null;
   sessionId: string | null;
@@ -89,7 +88,6 @@ function defaultRunnerRuntime(project: ProjectRow, runner: ProjectRunner): Proce
     runnerLabel: runner.label,
     runnerCommand: runner.command,
     runnerWorkingDirectory: runner.workingDirectory,
-    runnerPort: runner.port,
     status: 'stopped',
     pid: null,
     sessionId: null,
@@ -120,7 +118,6 @@ function toRunnerRuntimeDto(runtime: ProcessRuntimeInternal): ProjectRunnerRunti
     label: runtime.runnerLabel,
     command: runtime.runnerCommand,
     workingDirectory: runtime.runnerWorkingDirectory,
-    port: runtime.runnerPort,
     status: runtime.status,
     pid: runtime.pid,
     sessionId: runtime.sessionId,
@@ -237,7 +234,6 @@ export class ProcessManager {
         existing.runnerLabel = runner.label;
         existing.runnerCommand = runner.command;
         existing.runnerWorkingDirectory = runner.workingDirectory;
-        existing.runnerPort = runner.port;
       } else {
         projectMap.set(runner.id, defaultRunnerRuntime(project, runner));
       }
@@ -639,7 +635,6 @@ export class ProcessManager {
     runtime.runnerLabel = runner.label;
     runtime.runnerCommand = runner.command;
     runtime.runnerWorkingDirectory = runner.workingDirectory;
-    runtime.runnerPort = runner.port;
     runtime.manualStop = false;
     runtime.sessionFinalized = false;
     runtime.autoRestartScheduled = false;
@@ -745,7 +740,6 @@ export class ProcessManager {
         cwd,
         env: safeChildEnv({
           ...environment,
-          ...(runner.port ? { PORT: String(runner.port) } : {}),
           SERVER_MANAGER_PROJECT_ID: project.id,
           SERVER_MANAGER_RUNNER_ID: runner.id,
           SERVER_MANAGER_RUNNER_LABEL: runner.label,

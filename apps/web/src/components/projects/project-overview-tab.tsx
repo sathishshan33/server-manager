@@ -102,7 +102,6 @@ export function ProjectOverviewTab({
               </>
             )}
             <DetailRow icon={Network} label="Working directory" value={project.installDirectory} mono />
-            <DetailRow label="Port" value={project.port ? String(project.port) : 'Not configured'} mono />
             {project.dependencies.length > 0 ? (
               <DetailRow
                 label="Dependencies"
@@ -160,11 +159,6 @@ export function ProjectOverviewTab({
                             <span className="truncate text-[10.5px] font-medium text-ink">
                               {runner.label}
                             </span>
-                            {runner.port ? (
-                              <span className="font-mono text-[9px] text-subtle">
-                                :{runner.port}
-                              </span>
-                            ) : null}
                             <StatusBadge status={runner.status} />
                             <div className="ml-auto flex shrink-0 items-center gap-1">
                               {!isRunnerActive ? (

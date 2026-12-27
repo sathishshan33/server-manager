@@ -165,11 +165,6 @@ export function GroupRunnerSelectDialog({
                             <span className="truncate text-[11px] font-medium text-ink">
                               {runner.label}
                             </span>
-                            {runner.port ? (
-                              <span className="font-mono text-[9px] text-subtle">
-                                :{runner.port}
-                              </span>
-                            ) : null}
                           </div>
                           <code className="mt-0.5 block truncate font-mono text-[9.5px] text-subtle">
                             {runner.command}

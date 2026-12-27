@@ -44,7 +44,6 @@ const runnerSchema = z
     label: z.string().max(120).optional(),
     command: z.string().min(1).max(4096),
     workingDirectory: z.string().max(4096).optional(),
-    port: z.number().int().min(1).max(65535).nullable().optional(),
   })
   .strict();
 
@@ -91,7 +90,6 @@ const createSchema = z
     manualExecutions: manualExecutionsSchema.optional(),
     dependencies: dependenciesSchema.optional(),
     environmentVariables: envSchema.optional(),
-    port: z.number().int().min(1).max(65535).nullable().optional(),
     restartPolicy: z.enum(['always', 'on-failure', 'never']).optional(),
     maxRestarts: z.number().int().min(0).max(100).optional(),
     restartDelayMs: z.number().int().min(0).max(300_000).optional(),
@@ -112,7 +110,6 @@ const updateSchema = z
     manualExecutions: manualExecutionsSchema.optional(),
     dependencies: dependenciesSchema.optional(),
     environmentVariables: envSchema.optional(),
-    port: z.number().int().min(1).max(65535).nullable().optional(),
     restartPolicy: z.enum(['always', 'on-failure', 'never']).optional(),
     maxRestarts: z.number().int().min(0).max(100).optional(),
     restartDelayMs: z.number().int().min(0).max(300_000).optional(),

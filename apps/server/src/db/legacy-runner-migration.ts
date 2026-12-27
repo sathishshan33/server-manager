@@ -21,7 +21,7 @@ export async function migrateLegacyProjectRunners(): Promise<number> {
     const existingRunners = parseRunners(row.runners);
     if (existingRunners.length > 0) continue;
 
-    const extracted = extractLegacyRunners(row.executions, row.port ?? null);
+    const extracted = extractLegacyRunners(row.executions);
     if (!extracted) continue;
 
     const firstRunnerId = extracted.runners[0]?.id ?? null;

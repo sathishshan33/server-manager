@@ -36,7 +36,6 @@ export const projects = mysqlTable(
     backupFiles: longtext('backup_files').notNull(),
     /** AES-256-GCM encrypted JSON. Never stored or returned as plaintext. */
     environmentVariables: longtext('environment_variables').notNull(),
-    port: int('port'),
     desiredState: mysqlEnum('desired_state', ['running', 'stopped']).notNull().default('stopped'),
     restartPolicy: mysqlEnum('restart_policy', ['always', 'on-failure', 'never'])
       .notNull()

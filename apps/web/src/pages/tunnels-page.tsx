@@ -34,15 +34,8 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
-import { useActiveTasks, useProjects } from '@/hooks/use-queries';
+import { useActiveTasks } from '@/hooks/use-queries';
 import {
   useAddTunnelRule,
   useDeleteTunnelRule,
@@ -61,7 +54,6 @@ function statusBadgeClass(status: string | null | undefined): string {
 export function TunnelsPage() {
   const tunnelQuery = useTunnelStatus();
   const activeTasks = useActiveTasks();
-  const projectsQuery = useProjects();
   const addMutation = useAddTunnelRule();
   const updateMutation = useUpdateTunnelRule();
   const deleteMutation = useDeleteTunnelRule();
@@ -85,28 +77,6 @@ export function TunnelsPage() {
   // Delete dialog state
   const [deleteTarget, setDeleteTarget] = React.useState<CloudflareIngressRule | null>(null);
   const [deleteDns, setDeleteDns] = React.useState(false);
-
-  const projectPortOptions = React.useMemo(() => {
-    const options: Array<{ key: string; label: string; port: number }> = [];
-    for (const p of projectsQuery.data ?? []) {
-      const seenPorts = new Set<number>();
-      if (p.port !== null && p.port !== undefined) {
-        seenPorts.add(p.port);
-        options.push({ key: `${p.id}:main:${p.port}`, label: `${p.name} (:${p.port})`, port: p.port });
-      }
-      for (const runner of p.runners ?? []) {
-        if (runner.port !== null && runner.port !== undefined && !seenPorts.has(runner.port)) {
-          seenPorts.add(runner.port);
-          options.push({
-            key: `${p.id}:${runner.id}:${runner.port}`,
-            label: `${p.name} · ${runner.label} (:${runner.port})`,
-            port: runner.port,
-          });
-        }
-      }
-    }
-    return options;
-  }, [projectsQuery.data]);
 
   const filteredRules = React.useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -446,45 +416,17 @@ export function TunnelsPage() {
                 </div>
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label htmlFor="cf-service" className="text-xs">
-                    Origin Service URL
-                  </Label>
-                  <Input
-                    id="cf-service"
-                    required
-                    value={formService}
-                    onChange={(e) => setFormService(e.target.value)}
-                    placeholder="http://127.0.0.1:3000"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label className="text-xs">Quick-fill from Project</Label>
-                  <Select
-                    key={editingRule?.id ?? 'new'}
-                    onValueChange={(selectedKey) => {
-                      const match = projectPortOptions.find((opt) => opt.key === selectedKey);
-                      if (match) setFormService(`http://127.0.0.1:${match.port}`);
-                    }}
-                    disabled={projectPortOptions.length === 0}
-                  >
-                    <SelectTrigger>
-                      <SelectValue
-                        placeholder={
-                          projectPortOptions.length > 0 ? 'Pick project port' : 'No project ports'
-                        }
-                      />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {projectPortOptions.map((opt) => (
-                        <SelectItem key={opt.key} value={opt.key}>
-                          {opt.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="cf-service" className="text-xs">
+                  Origin Service URL
+                </Label>
+                <Input
+                  id="cf-service"
+                  required
+                  value={formService}
+                  onChange={(e) => setFormService(e.target.value)}
+                  placeholder="http://127.0.0.1:3000"
+                />
               </div>
 
               <div className="space-y-1.5">

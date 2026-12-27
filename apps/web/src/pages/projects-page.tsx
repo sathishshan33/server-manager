@@ -351,9 +351,6 @@ function ProjectCard({
           </div>
           <div className="min-w-0">
             <div className="truncate text-[13px] font-medium text-ink">{project.name}</div>
-            <div className="mt-0.5 flex items-center gap-1.5">
-              <span className="font-mono text-[9px] text-subtle">:{project.port ?? '-'}</span>
-            </div>
           </div>
         </div>
         <StatusBadge status={project.runtime.status} />
@@ -623,9 +620,6 @@ function ProjectTable({
                         <div className="flex items-center gap-1.5">
                           <span className="truncate text-[12px] font-medium text-ink">
                             {project.name}
-                          </span>
-                          <span className="shrink-0 font-mono text-[9px] text-subtle">
-                            :{project.port ?? '-'}
                           </span>
                         </div>
                         <div className="mt-0.5 flex items-center gap-1.5 text-[9.5px] text-subtle">

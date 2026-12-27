@@ -45,7 +45,6 @@ interface RunnerRow {
   label: string;
   command: string;
   workingDirectory: string;
-  port: string;
 }
 
 interface ManualExecutionRow {
@@ -72,7 +71,6 @@ interface ProjectFormValue {
   runners: RunnerRow[];
   manualExecutions: ManualExecutionRow[];
   dependencies: DependencyRow[];
-  port: string;
   environmentVariables: Record<string, string>;
   restartPolicy: RestartPolicy;
   maxRestarts: number;
@@ -111,7 +109,6 @@ function projectToValue(project?: ProjectDto): ProjectFormValue {
           label: runner.label,
           command: runner.command,
           workingDirectory: runner.workingDirectory ?? '',
-          port: runner.port ? String(runner.port) : '',
         }))
       : [],
     manualExecutions: project?.manualExecutions
@@ -128,7 +125,6 @@ function projectToValue(project?: ProjectDto): ProjectFormValue {
           label: dep.label,
         }))
       : [],
-    port: project?.port ? String(project.port) : '',
     environmentVariables: project?.environmentVariables ?? {},
     restartPolicy: project?.restartPolicy ?? 'on-failure',
     maxRestarts: project?.maxRestarts ?? 5,
@@ -222,7 +218,6 @@ export function ProjectForm({
           label: '',
           command: '',
           workingDirectory: '',
-          port: '',
         },
       ],
     }));
@@ -355,15 +350,6 @@ export function ProjectForm({
     if (values.runners.some((runner) => !runner.command.trim())) {
       return setError('Every runner needs a command.');
     }
-    for (const runner of values.runners) {
-      const trimmedPort = runner.port.trim();
-      if (trimmedPort) {
-        const parsed = Number(trimmedPort);
-        if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
-          return setError(`Runner "${runner.label || 'runner'}" port must be between 1 and 65535.`);
-        }
-      }
-    }
     if (values.manualExecutions.some((execution) => !execution.command.trim())) {
       return setError('Every manual execution needs a command.');
     }
@@ -381,10 +367,6 @@ export function ProjectForm({
       if (!key) continue;
       environmentVariables[key] = row.value;
     }
-    const port = values.port.trim() ? Number(values.port) : null;
-    if (port !== null && (!Number.isInteger(port) || port < 1 || port > 65535)) {
-      return setError('Port must be an integer between 1 and 65535.');
-    }
     const executions: ProjectExecutionInput[] = values.executions.map((execution) => ({
       id: execution.id,
       label: execution.label.trim() || undefined,
@@ -396,7 +378,6 @@ export function ProjectForm({
       label: runner.label.trim() || undefined,
       command: runner.command.trim(),
       workingDirectory: runner.workingDirectory.trim() || undefined,
-      port: runner.port.trim() ? Number(runner.port) : null,
     }));
     const manualExecutions: ProjectManualExecutionInput[] = values.manualExecutions.map(
       (execution) => ({
@@ -425,7 +406,6 @@ export function ProjectForm({
       manualExecutions,
       dependencies,
       environmentVariables,
-      port,
       restartPolicy: values.restartPolicy,
       maxRestarts: values.maxRestarts,
       restartDelayMs: values.restartDelayMs,
@@ -747,7 +727,7 @@ export function ProjectForm({
                       {String(index + 1).padStart(2, '0')}
                     </span>
                   </div>
-                  <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-[140px_minmax(0,1fr)_96px]">
+                  <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-[160px_minmax(0,1fr)]">
                     <Input
                       aria-label={`Runner ${index + 1} label`}
                       value={runner.label}
@@ -761,14 +741,6 @@ export function ProjectForm({
                       onChange={(event) => updateRunner(index, { command: event.target.value })}
                       placeholder="npm start"
                       spellCheck={false}
-                      className="font-mono text-[12px]"
-                    />
-                    <Input
-                      aria-label={`Runner ${index + 1} port`}
-                      value={runner.port}
-                      onChange={(event) => updateRunner(index, { port: event.target.value })}
-                      placeholder="Port"
-                      inputMode="numeric"
                       className="font-mono text-[12px]"
                     />
                   </div>
@@ -1124,16 +1096,7 @@ export function ProjectForm({
         title="Process supervision"
         description="Controls how Server-manager restarts the application after unexpected exits."
       >
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Field label="Port" hint="Optional">
-            <Input
-              value={values.port}
-              onChange={(event) => update('port', event.target.value)}
-              placeholder="3000"
-              inputMode="numeric"
-              className="font-mono text-[12px]"
-            />
-          </Field>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <Field label="Restart policy">
             <Select
               value={values.restartPolicy}

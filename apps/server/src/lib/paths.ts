@@ -172,11 +172,3 @@ export function normalizeBranch(branch: string): string {
   }
   return value;
 }
-
-export function normalizePort(port: number | null | undefined): number | null {
-  if (port === null || port === undefined) return null;
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new ValidationError('Port must be an integer between 1 and 65535');
-  }
-  return port;
-}

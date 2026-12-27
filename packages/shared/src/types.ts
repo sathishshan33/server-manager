@@ -79,8 +79,6 @@ export interface ProjectRunner {
   command: string;
   /** Optional subdirectory of the project root where the runner starts. */
   workingDirectory: string;
-  /** Optional per-runner port override. */
-  port: number | null;
 }
 
 export interface ProjectRunnerInput {
@@ -90,8 +88,6 @@ export interface ProjectRunnerInput {
   command: string;
   /** Optional path relative to the project root. */
   workingDirectory?: string;
-  /** Optional per-runner port override. */
-  port?: number | null;
 }
 
 export interface ProjectRunnerRuntime {
@@ -99,7 +95,6 @@ export interface ProjectRunnerRuntime {
   label: string;
   command: string;
   workingDirectory: string;
-  port: number | null;
   status: ProjectStatus;
   pid: number | null;
   sessionId: string | null;
@@ -287,7 +282,6 @@ export interface ProjectDto {
   backupFiles: string[];
   /** Secret values are always returned masked by the API. */
   environmentVariables: Record<string, string>;
-  port: number | null;
   desiredState: DesiredState;
   restartPolicy: RestartPolicy;
   maxRestarts: number;
@@ -565,7 +559,6 @@ export interface ProjectCreateInput {
   /** Optional startup dependencies. */
   dependencies?: ProjectDependencyInput[];
   environmentVariables?: Record<string, string>;
-  port?: number | null;
   restartPolicy?: RestartPolicy;
   maxRestarts?: number;
   restartDelayMs?: number;
