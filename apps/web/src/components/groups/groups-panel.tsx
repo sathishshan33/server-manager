@@ -6,6 +6,7 @@ import {
   ChevronUp,
   FolderKanban,
   GripVertical,
+  Loader2,
   Pencil,
   Play,
   Plus,
@@ -48,7 +49,7 @@ import {
   useReorderProjectGroups,
   useUpdateProjectGroup,
 } from '@/hooks/use-groups';
-import { useProjects } from '@/hooks/use-queries';
+import { useActiveTasks, useProjects } from '@/hooks/use-queries';
 import { cn, formatBytes, formatCpu } from '@/lib/utils';
 
 function swapAt(ids: string[], index: number, delta: -1 | 1): string[] {
@@ -66,6 +67,7 @@ function swapAt(ids: string[], index: number, delta: -1 | 1): string[] {
 export function GroupsPanel() {
   const groupsQuery = useProjectGroups();
   const projectsQuery = useProjects();
+  const activeTasks = useActiveTasks();
   const createMutation = useCreateProjectGroup();
   const updateMutation = useUpdateProjectGroup();
   const deleteMutation = useDeleteProjectGroup();
@@ -156,6 +158,17 @@ export function GroupsPanel() {
     deleteMutation.isPending ||
     lifecycleMutation.isPending ||
     reorderGroupsMutation.isPending;
+
+  const activeGroupById = React.useMemo(() => {
+    const map = new Map<
+      string,
+      NonNullable<typeof activeTasks.data>['groupActions'][number]
+    >();
+    for (const item of activeTasks.data?.groupActions ?? []) {
+      map.set(item.groupId, item);
+    }
+    return map;
+  }, [activeTasks.data?.groupActions]);
 
   const resetDrag = React.useCallback(() => {
     setDraggingId(null);
@@ -312,8 +325,18 @@ export function GroupsPanel() {
                         ? 'border-b-2 border-b-accent'
                         : '';
 
-                  const statusLabel =
-                    members.length === 0
+                  const activeGroupTask = activeGroupById.get(group.id);
+                  const rowBusy = anyMutating || Boolean(activeGroupTask);
+
+                  const statusLabel = activeGroupTask
+                    ? `${
+                        activeGroupTask.action === 'start'
+                          ? 'Starting'
+                          : activeGroupTask.action === 'stop'
+                            ? 'Stopping'
+                            : 'Restarting'
+                      } (${activeGroupTask.completedCount}/${activeGroupTask.totalCount})`
+                    : members.length === 0
                       ? 'Empty'
                       : runningCount === members.length
                         ? 'Running'
@@ -321,8 +344,9 @@ export function GroupsPanel() {
                           ? 'Partial'
                           : 'Stopped';
 
-                  const statusTone =
-                    members.length === 0
+                  const statusTone = activeGroupTask
+                    ? 'border-warning/30 bg-warning/10 text-warning'
+                    : members.length === 0
                       ? 'border-line bg-white/[0.04] text-subtle'
                       : runningCount === members.length
                         ? 'border-success/30 bg-success/10 text-success'
@@ -420,7 +444,10 @@ export function GroupsPanel() {
                       </td>
 
                       <td className={cn('px-3 py-2.5', indicatorClass)}>
-                        <Badge className={statusTone}>{statusLabel}</Badge>
+                        <Badge className={cn('inline-flex items-center gap-1', statusTone)}>
+                          {activeGroupTask ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
+                          {statusLabel}
+                        </Badge>
                       </td>
 
                       <td className={cn('px-3 py-2.5 font-mono text-[11px] text-ink', indicatorClass)}>
@@ -444,7 +471,7 @@ export function GroupsPanel() {
                             size="sm"
                             variant="outline"
                             className="h-7 px-2 text-[11px] text-success hover:text-success"
-                            disabled={anyMutating || members.length === 0}
+                            disabled={rowBusy || members.length === 0}
                             onClick={() => handleGroupAction(group, 'start')}
                             title="Start all in order"
                           >
@@ -455,7 +482,7 @@ export function GroupsPanel() {
                             size="sm"
                             variant="outline"
                             className="h-7 px-2 text-[11px]"
-                            disabled={anyMutating || members.length === 0}
+                            disabled={rowBusy || members.length === 0}
                             onClick={() => handleGroupAction(group, 'restart')}
                             title="Restart all in order"
                           >
@@ -466,7 +493,7 @@ export function GroupsPanel() {
                             size="sm"
                             variant="outline"
                             className="h-7 px-2 text-[11px] text-danger hover:text-danger"
-                            disabled={anyMutating || members.length === 0}
+                            disabled={rowBusy || members.length === 0}
                             onClick={() =>
                               lifecycleMutation.mutate({ id: group.id, action: 'stop' })
                             }
@@ -479,7 +506,7 @@ export function GroupsPanel() {
                             size="icon"
                             variant="ghost"
                             className="h-7 w-7 text-subtle hover:text-ink"
-                            disabled={anyMutating}
+                            disabled={rowBusy}
                             onClick={() => openEditModal(group)}
                             title="Edit group"
                           >
@@ -489,7 +516,7 @@ export function GroupsPanel() {
                             size="icon"
                             variant="ghost"
                             className="h-7 w-7 text-subtle hover:text-danger"
-                            disabled={anyMutating}
+                            disabled={rowBusy}
                             onClick={() => setDeleteTarget(group)}
                             title="Delete group"
                           >

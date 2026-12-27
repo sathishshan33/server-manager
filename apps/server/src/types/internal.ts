@@ -11,7 +11,3 @@ export interface AuthenticatedUser {
   username: string;
   sessionId: string;
 }
-
-export interface CursorPage {
-  nextCursor: string | null;
-}

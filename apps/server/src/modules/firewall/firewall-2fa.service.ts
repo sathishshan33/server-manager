@@ -173,4 +173,13 @@ export class FirewallTwoFactorService {
       this.tokens.delete(key);
     }
   }
+
+  revokeSession(sessionId: string): void {
+    this.challenges.delete(sessionId);
+    for (const [key, grant] of this.tokens) {
+      if (grant.sessionId === sessionId) {
+        this.tokens.delete(key);
+      }
+    }
+  }
 }

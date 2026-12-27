@@ -11,6 +11,7 @@ import {
 } from 'node:fs/promises';
 import { openSync, closeSync, existsSync } from 'node:fs';
 import path from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 import type { LogEntry, ManagerSettings } from '@server-manager/shared';
 import { config } from '../../config.js';
 import { redactSecrets } from '../../lib/crypto.js';
@@ -21,6 +22,7 @@ import { appendLogEvents, type PendingLogEvent } from './log-files.js';
 const MAX_LINE_LENGTH = 16_384;
 const FLUSH_INTERVAL_MS = 450;
 const TAIL_INTERVAL_MS = 300;
+const PARTIAL_FLUSH_MS = 1_500;
 const ROTATION_CHECK_INTERVAL_MS = 15_000;
 
 interface StreamTail {
@@ -28,7 +30,9 @@ interface StreamTail {
   filePath: string;
   offset: number;
   buffer: string;
+  decoder: StringDecoder;
   lastDataAt: number;
+  lastRotationCheck: number;
   handle?: Awaited<ReturnType<typeof open>>;
 }
 
@@ -40,7 +44,9 @@ interface SessionTailer {
   runnerLabel: string | null;
   streams: StreamTail[];
   timer: NodeJS.Timeout;
-  lastRotationCheck: number;
+  polling: boolean;
+  stopped: boolean;
+  pollPromise: Promise<void> | null;
 }
 
 type PendingLog = PendingLogEvent;
@@ -49,8 +55,19 @@ const ANSI_PATTERN =
   // eslint-disable-next-line no-control-regex
   /[\u001B\u009B][[\]()#;?]*(?:(?:(?:[a-zA-Z\d]*(?:;[-a-zA-Z\d/#&.:=?%@~_]+)*)?\u0007)|(?:(?:\d{1,4}(?:[;:]\d{0,4})*)?[\dA-PR-TZcf-nq-uy=><~]))/g;
 
+function normalizeCarriageReturns(line: string): string {
+  const trimmedCr = line.replace(/\r+$/, '');
+  if (!trimmedCr.includes('\r')) return trimmedCr;
+  const segments = trimmedCr.split('\r');
+  for (let index = segments.length - 1; index >= 0; index -= 1) {
+    const candidate = segments[index];
+    if (candidate && candidate.trim().length > 0) return candidate;
+  }
+  return segments[segments.length - 1] ?? '';
+}
+
 export function cleanLogLine(line: string, secrets: Iterable<string> = []): string {
-  const withoutAnsi = line.replace(ANSI_PATTERN, '');
+  const withoutAnsi = normalizeCarriageReturns(line.replace(ANSI_PATTERN, ''));
   const redacted = redactSecrets(withoutAnsi, secrets);
   return redacted.length > MAX_LINE_LENGTH
     ? `${redacted.slice(0, MAX_LINE_LENGTH)}… [line truncated]`
@@ -64,9 +81,15 @@ export class LogManager {
   private flushTimer: NodeJS.Timeout | null = null;
   private flushing = false;
   private settings: ManagerSettings;
+  private nextSeq = Date.now() * 1000;
 
   constructor(settings: ManagerSettings) {
     this.settings = settings;
+  }
+
+  private allocateId(): number {
+    this.nextSeq += 1;
+    return this.nextSeq;
   }
 
   configureProject(projectId: string, environmentVariables: Record<string, string>): void {
@@ -124,7 +147,19 @@ export class LogManager {
     existingStdoutBytes?: number;
     existingStderrBytes?: number;
   }): Promise<void> {
-    this.stopTailing(input.sessionId);
+    await this.stopTailing(input.sessionId);
+    if (input.runnerId) {
+      for (const [existingSessionId, existingTailer] of this.tails.entries()) {
+        if (
+          existingTailer.projectId === input.projectId &&
+          existingTailer.runnerId === input.runnerId
+        ) {
+          await this.stopTailing(existingSessionId);
+        }
+      }
+    }
+
+    const now = Date.now();
     const streams: StreamTail[] = [];
     for (const stream of ['stdout', 'stderr'] as const) {
       const filePath = this.sessionFile(input.projectId, input.sessionUuid, stream);
@@ -143,7 +178,9 @@ export class LogManager {
         filePath,
         offset,
         buffer: '',
-        lastDataAt: Date.now(),
+        decoder: new StringDecoder('utf8'),
+        lastDataAt: now,
+        lastRotationCheck: now,
       });
     }
 
@@ -157,7 +194,9 @@ export class LogManager {
       timer: setInterval(() => {
         void this.pollTailer(tailer);
       }, TAIL_INTERVAL_MS),
-      lastRotationCheck: 0,
+      polling: false,
+      stopped: false,
+      pollPromise: null,
     };
     tailer.timer.unref();
     this.tails.set(input.sessionId, tailer);
@@ -167,45 +206,74 @@ export class LogManager {
   async stopTailing(sessionId: string): Promise<void> {
     const tailer = this.tails.get(sessionId);
     if (!tailer) return;
+    tailer.stopped = true;
     clearInterval(tailer.timer);
     this.tails.delete(sessionId);
+    if (tailer.pollPromise) {
+      await tailer.pollPromise.catch(() => undefined);
+    }
+    await this.pollTailerOnce(tailer);
     await this.flushTailer(tailer);
     await this.flushPending();
   }
 
   private async pollTailer(tailer: SessionTailer): Promise<void> {
+    if (tailer.polling || tailer.stopped) return;
+    tailer.polling = true;
+    const promise = this.pollTailerOnce(tailer);
+    tailer.pollPromise = promise;
+    try {
+      await promise;
+    } finally {
+      tailer.pollPromise = null;
+      tailer.polling = false;
+    }
+  }
+
+  private async pollTailerOnce(tailer: SessionTailer): Promise<void> {
     for (const stream of tailer.streams) {
       try {
         const now = Date.now();
-        if (
-          now - tailer.lastRotationCheck > ROTATION_CHECK_INTERVAL_MS &&
-          (await this.maybeRotate(stream.filePath))
-        ) {
-          stream.offset = 0;
-          stream.buffer = '';
-          tailer.lastRotationCheck = now;
-        }
-
         if (!stream.handle) stream.handle = await open(stream.filePath, 'r');
-        const info = await stat(stream.filePath);
+        let info = await stat(stream.filePath);
         if (info.size < stream.offset) {
           // Truncated outside Server-manager (e.g. logrotate copytruncate).
           stream.offset = 0;
           stream.buffer = '';
+          stream.decoder = new StringDecoder('utf8');
         }
-        if (info.size === stream.offset) {
-          if (stream.buffer && now - stream.lastDataAt > 1_200) {
-            this.emitLine(tailer, stream, `${stream.buffer} [partial]`);
-            stream.buffer = '';
+
+        if (info.size > stream.offset) {
+          const length = Math.min(info.size - stream.offset, 512 * 1024);
+          const chunk = Buffer.allocUnsafe(length);
+          const { bytesRead } = await stream.handle.read(chunk, 0, length, stream.offset);
+          if (bytesRead > 0) {
+            stream.offset += bytesRead;
+            stream.lastDataAt = now;
+            const decoded = stream.decoder.write(chunk.subarray(0, bytesRead));
+            if (decoded) this.consumeChunk(tailer, stream, decoded);
           }
-          continue;
+        } else if (stream.buffer && now - stream.lastDataAt >= PARTIAL_FLUSH_MS) {
+          this.emitLine(tailer, stream.stream, stream.buffer);
+          stream.buffer = '';
         }
-        const length = Math.min(info.size - stream.offset, 512 * 1024);
-        const chunk = Buffer.alloc(length);
-        const { bytesRead } = await stream.handle.read(chunk, 0, length, stream.offset);
-        if (bytesRead <= 0) continue;
-        stream.offset += bytesRead;
-        this.consumeChunk(tailer, stream, chunk.subarray(0, bytesRead).toString('utf8'));
+
+        if (now - stream.lastRotationCheck >= ROTATION_CHECK_INTERVAL_MS) {
+          stream.lastRotationCheck = now;
+          info = await stat(stream.filePath);
+          if (
+            info.size >= this.settings.logMaxFileBytes &&
+            stream.offset >= info.size
+          ) {
+            await stream.handle.close().catch(() => undefined);
+            stream.handle = undefined;
+            if (await this.maybeRotate(stream.filePath)) {
+              stream.offset = 0;
+              stream.buffer = '';
+              stream.decoder = new StringDecoder('utf8');
+            }
+          }
+        }
       } catch (error) {
         const code = (error as NodeJS.ErrnoException).code;
         if (code !== 'ENOENT') {
@@ -225,36 +293,84 @@ export class LogManager {
     const lines = text.split('\n');
     stream.buffer = lines.pop() ?? '';
     for (const line of lines) {
-      if (line.trim().length === 0) continue;
-      this.emitLine(tailer, stream, line);
+      const normalized = normalizeCarriageReturns(line);
+      if (normalized.trim().length === 0) continue;
+      this.emitLine(tailer, stream.stream, normalized);
     }
     if (stream.buffer.length > 64 * 1024) {
-      this.emitLine(tailer, stream, `${stream.buffer.slice(0, MAX_LINE_LENGTH)} [partial]`);
+      this.emitLine(tailer, stream.stream, `${stream.buffer.slice(0, MAX_LINE_LENGTH)}… [line truncated]`);
       stream.buffer = '';
     }
   }
 
-  private emitLine(tailer: SessionTailer, stream: StreamTail, line: string): void {
+  private emitLine(
+    tailer: SessionTailer,
+    type: 'stdout' | 'stderr',
+    line: string,
+  ): void {
     const message = cleanLogLine(line, this.secrets.get(tailer.projectId) ?? []);
-    if (!message) return;
+    if (!message || message.trim().length === 0) return;
+    const id = this.allocateId();
     const timestamp = new Date();
     const entry: LogEntry = {
+      id,
       projectId: tailer.projectId,
       sessionId: tailer.sessionId,
       runnerId: tailer.runnerId,
       runnerLabel: tailer.runnerLabel,
-      type: stream.stream,
+      type,
       message,
       timestamp: timestamp.toISOString(),
     };
     this.pending.push({
+      id,
       projectId: tailer.projectId,
       sessionId: tailer.sessionId,
       sessionUuid: tailer.sessionUuid,
       runnerId: tailer.runnerId,
       runnerLabel: tailer.runnerLabel,
-      type: stream.stream,
+      type,
       message,
+      timestamp,
+    });
+    if (this.pending.length > 10_000) this.pending.splice(0, this.pending.length - 10_000);
+    events.emit('log', entry);
+    this.ensureFlushTimer();
+  }
+
+  recordOutput(
+    projectId: string,
+    type: 'stdout' | 'stderr',
+    message: string,
+    runner?: { id?: string | null; label?: string | null },
+    sessionId: string | null = null,
+  ): void {
+    const clean = cleanLogLine(message, this.secrets.get(projectId) ?? []);
+    if (!clean || clean.trim().length === 0) return;
+    const id = this.allocateId();
+    const timestamp = new Date();
+    const tailer = sessionId ? this.tails.get(sessionId) : undefined;
+    const runnerId = runner?.id ?? tailer?.runnerId ?? null;
+    const runnerLabel = runner?.label ?? tailer?.runnerLabel ?? null;
+    const entry: LogEntry = {
+      id,
+      projectId,
+      sessionId,
+      runnerId,
+      runnerLabel,
+      type,
+      message: clean,
+      timestamp: timestamp.toISOString(),
+    };
+    this.pending.push({
+      id,
+      projectId,
+      sessionId,
+      sessionUuid: tailer?.sessionUuid ?? null,
+      runnerId,
+      runnerLabel,
+      type,
+      message: clean,
       timestamp,
     });
     if (this.pending.length > 10_000) this.pending.splice(0, this.pending.length - 10_000);
@@ -269,11 +385,14 @@ export class LogManager {
     runner?: { id?: string | null; label?: string | null },
   ): Promise<void> {
     const clean = cleanLogLine(message, this.secrets.get(projectId) ?? []);
+    if (!clean || clean.trim().length === 0) return;
+    const id = this.allocateId();
     const timestamp = new Date();
     const tailer = sessionId ? this.tails.get(sessionId) : undefined;
     const runnerId = runner?.id ?? tailer?.runnerId ?? null;
     const runnerLabel = runner?.label ?? tailer?.runnerLabel ?? null;
     const entry: LogEntry = {
+      id,
       projectId,
       sessionId,
       runnerId,
@@ -283,6 +402,7 @@ export class LogManager {
       timestamp: timestamp.toISOString(),
     };
     this.pending.push({
+      id,
       projectId,
       sessionId,
       sessionUuid: tailer?.sessionUuid ?? null,
@@ -292,6 +412,7 @@ export class LogManager {
       message: clean,
       timestamp,
     });
+    if (this.pending.length > 10_000) this.pending.splice(0, this.pending.length - 10_000);
     events.emit('log', entry);
     this.ensureFlushTimer();
     if (tailer) {
@@ -330,7 +451,9 @@ export class LogManager {
 
   private async flushTailer(tailer: SessionTailer): Promise<void> {
     for (const stream of tailer.streams) {
-      if (stream.buffer.trim()) this.emitLine(tailer, stream, stream.buffer);
+      const trailing = stream.decoder.end();
+      if (trailing) this.consumeChunk(tailer, stream, trailing);
+      if (stream.buffer.trim()) this.emitLine(tailer, stream.stream, stream.buffer);
       stream.buffer = '';
       await stream.handle?.close().catch(() => undefined);
       stream.handle = undefined;
@@ -382,6 +505,12 @@ export class LogManager {
   }
 
   async removeProjectLogs(projectId: string): Promise<void> {
+    for (const [sessionId, tailer] of this.tails.entries()) {
+      if (tailer.projectId === projectId) {
+        await this.stopTailing(sessionId);
+      }
+    }
+    this.pending = this.pending.filter((item) => item.projectId !== projectId);
     await rm(this.sessionDir(projectId), { recursive: true, force: true });
     this.secrets.delete(projectId);
   }

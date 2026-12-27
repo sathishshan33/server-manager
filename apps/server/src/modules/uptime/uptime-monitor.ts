@@ -6,6 +6,7 @@ import type {
 } from '@server-manager/shared';
 import { ConflictError } from '../../lib/errors.js';
 import { logger } from '../../lib/logger.js';
+import { taskRegistry } from '../../lib/task-registry.js';
 import {
   countUptimeChecks,
   getLatestSuccessfulUptimeCheck,
@@ -154,6 +155,7 @@ export class UptimeMonitor {
       throw new ConflictError('An uptime check is already running');
     }
     this.checking = true;
+    taskRegistry.setSystemTask('uptimeCheckRunning', true);
     try {
       const checkedAt = new Date();
       const result = await this.performNetworkCheck();
@@ -177,6 +179,7 @@ export class UptimeMonitor {
       return row;
     } finally {
       this.checking = false;
+      taskRegistry.setSystemTask('uptimeCheckRunning', false);
     }
   }
 
@@ -211,6 +214,7 @@ export class UptimeMonitor {
       const response = await fetch(url, {
         method: 'GET',
         signal: controller.signal,
+        redirect: 'follow',
         headers: {
           'User-Agent': 'Server-manager-Uptime/1.0',
           Accept: 'text/plain, */*',
@@ -218,7 +222,7 @@ export class UptimeMonitor {
         },
       });
       const responseTimeMs = Math.round(performance.now() - start);
-      const body = await response.text();
+      const body = await readCappedBody(response, 4_096);
       if (response.status !== 200) {
         return {
           network: 'down',
@@ -249,4 +253,31 @@ export class UptimeMonitor {
       clearTimeout(timeout);
     }
   }
+}
+
+async function readCappedBody(response: Response, maxBytes: number): Promise<string> {
+  if (!response.body) return '';
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        const remaining = maxBytes - total;
+        if (value.byteLength >= remaining) {
+          chunks.push(value.subarray(0, remaining));
+          total += remaining;
+          await reader.cancel().catch(() => undefined);
+          break;
+        }
+        chunks.push(value);
+        total += value.byteLength;
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, total).toString('utf8');
 }

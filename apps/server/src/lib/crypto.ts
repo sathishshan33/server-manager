@@ -79,11 +79,6 @@ export function secureCompare(a: string, b: string): boolean {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
-export function maskSecret(value: string): string {
-  if (!value) return '';
-  return '••••••••';
-}
-
 const RESERVED_ENV_KEYS = new Set([
   'SERVER_MANAGER_MANAGED',
   'SERVER_MANAGER_PROJECT_ID',

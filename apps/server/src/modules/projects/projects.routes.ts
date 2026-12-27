@@ -4,6 +4,7 @@ import type { ProjectUpdateInput } from '@server-manager/shared';
 import { parseInput, parseLogTypes } from '../../lib/http.js';
 import { AppError, NotFoundError, UnauthorizedError } from '../../lib/errors.js';
 import { toDeploymentDto } from '../../lib/format.js';
+import { taskRegistry } from '../../lib/task-registry.js';
 import { isSecureTransport } from '../../lib/transport.js';
 import { exportProjectLogs, queryProjectLogs } from '../logs/log-files.js';
 import { listSystemdUnits } from './dependencies.js';
@@ -235,7 +236,7 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
       assertSecureEnvTransport(request);
       await service.get(id);
       const input = parseInput(envUnlockSchema, request.body, 'Unlock request');
-      const valid = await app.authService.verifyPassword(input.password);
+      const valid = await app.authService.verifyPassword(input.password, request.ip);
       if (!valid) {
         request.log.warn({ projectId: id, ip: request.ip }, 'failed project env unlock');
         throw new UnauthorizedError('Invalid password');
@@ -265,15 +266,19 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
     return readProjectEnv(project.installDirectory);
   });
 
-  app.put('/api/projects/:id/env', guard, async (request, reply) => {
-    const { id } = request.params as { id: string };
-    assertSecureEnvTransport(request);
-    const project = await service.getRow(id);
-    requireEnvAccess(app, request, id);
-    const input = parseInput(envWriteSchema, request.body, 'Environment file');
-    reply.header('Cache-Control', 'no-store');
-    return writeProjectEnv(project.installDirectory, input.content);
-  });
+  app.put(
+    '/api/projects/:id/env',
+    { preHandler: requireAuth, bodyLimit: 512 * 1024 },
+    async (request, reply) => {
+      const { id } = request.params as { id: string };
+      assertSecureEnvTransport(request);
+      const project = await service.getRow(id);
+      requireEnvAccess(app, request, id);
+      const input = parseInput(envWriteSchema, request.body, 'Environment file');
+      reply.header('Cache-Control', 'no-store');
+      return writeProjectEnv(project.installDirectory, input.content);
+    },
+  );
 
   app.patch('/api/projects/:id', guard, async (request) => {
     const { id } = request.params as { id: string };
@@ -358,13 +363,17 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
     await service.get(id);
     const row = await getDeployment(deploymentId);
     if (!row || row.projectId !== id) throw new NotFoundError('Deployment not found');
-    return toDeploymentDto(row, undefined, true);
+    const dto = toDeploymentDto(row, undefined, true);
+    const liveLogs = taskRegistry.getLiveDeploymentLogs(deploymentId);
+    if (liveLogs !== null) dto.logs = liveLogs;
+    return dto;
   });
 
   app.get('/api/projects/:id/logs', guard, async (request) => {
     const { id } = request.params as { id: string };
     await service.get(id);
     const query = parseInput(logsQuerySchema, request.query, 'Log query');
+    await app.logManager.flushPending();
     return queryProjectLogs(id, {
       limit: query.limit,
       before: query.before,
@@ -378,9 +387,13 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
     const { id } = request.params as { id: string };
     const project = await service.get(id);
     const query = parseLogTypes((request.query as { types?: string }).types);
+    await app.logManager.flushPending();
     const rows = await exportProjectLogs(id, query);
     const body = rows
-      .map((row) => `[${row.timestamp}] [${row.type}] ${row.message}`)
+      .map(
+        (row) =>
+          `[${row.timestamp}] [${row.type}]${row.runnerLabel ? ` [${row.runnerLabel}]` : ''} ${row.message}`,
+      )
       .join('\n');
     reply
       .header('Content-Type', 'text/plain; charset=utf-8')

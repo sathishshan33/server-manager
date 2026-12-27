@@ -2,7 +2,7 @@ import os from 'node:os';
 import type { ManagerSettings, SystemMetrics } from '@server-manager/shared';
 import { measureDirectoryBytes } from '../../lib/disk-usage.js';
 import { logger } from '../../lib/logger.js';
-import { LinuxProcessSampler, systemMetrics } from '../../lib/process-metrics.js';
+import { LinuxProcessSampler, refreshSystemDisks, systemMetrics } from '../../lib/process-metrics.js';
 import { LogManager } from '../logs/log-manager.js';
 import { ProcessManager } from '../processes/process-manager.js';
 import { listProjectRows } from '../projects/projects.repository.js';
@@ -124,6 +124,7 @@ export class ResourceMonitor {
       sampledAt,
     }));
 
+    await refreshSystemDisks();
     this.lastSystem = systemMetrics();
     this.samplesSincePersist += 1;
     if (this.samplesSincePersist >= PERSIST_EVERY_N_SAMPLES && persist.length > 0) {

@@ -27,6 +27,7 @@ import {
 import { DeployDialog } from '@/components/projects/deploy-dialog';
 import { RunnerSelectDialog } from '@/components/projects/runner-select-dialog';
 import { useProjectLifecycleAction } from '@/hooks/use-project-actions';
+import { useActiveTasks } from '@/hooks/use-queries';
 import { cn } from '@/lib/utils';
 
 interface ProjectActionsProps {
@@ -46,12 +47,29 @@ export function ProjectActions({
 }: ProjectActionsProps) {
   const navigate = useNavigate();
   const action = useProjectLifecycleAction();
+  const activeTasks = useActiveTasks();
   const [deployOpen, setDeployOpen] = React.useState(false);
   const [runnerSelectOpen, setRunnerSelectOpen] = React.useState(false);
 
+  const serverDeploy = React.useMemo(
+    () => activeTasks.data?.deployments.find((d) => d.projectId === project.id) ?? null,
+    [activeTasks.data?.deployments, project.id],
+  );
+  const serverAction = React.useMemo(
+    () => activeTasks.data?.projectActions.find((a) => a.projectId === project.id) ?? null,
+    [activeTasks.data?.projectActions, project.id],
+  );
+
   const isRunning = project.runtime.status === 'running' || project.runtime.status === 'starting';
-  const isBusy = project.runtime.status === 'starting' || project.runtime.status === 'stopping';
-  const pendingAction = action.isPending ? action.variables?.action : undefined;
+  const isDeploying = Boolean(serverDeploy);
+  const isBusy =
+    project.runtime.status === 'starting' ||
+    project.runtime.status === 'stopping' ||
+    Boolean(serverAction) ||
+    isDeploying;
+  const pendingAction =
+    (action.isPending ? action.variables?.action : undefined) ?? serverAction?.action;
+  const hasInFlightAction = action.isPending || Boolean(serverAction);
 
   const perform = (actionName: 'start' | 'stop' | 'restart', runnerIds?: string[]) =>
     action.mutate({ projectId: project.id, action: actionName, runnerIds });
@@ -89,10 +107,15 @@ export function ProjectActions({
     },
     {
       key: 'deploy' as const,
-      label: 'Deploy',
+      label: isDeploying
+        ? serverDeploy && serverDeploy.step > 0
+          ? `Deploying (${serverDeploy.step}/${serverDeploy.totalSteps})`
+          : 'Deploying…'
+        : 'Deploy',
       icon: UploadCloud,
       show: true,
-      disabled: false,
+      disabled: hasInFlightAction,
+      spinning: isDeploying,
     },
   ];
 
@@ -113,10 +136,10 @@ export function ProjectActions({
           variant="ghost"
           size="icon-sm"
           className="border border-line"
-          disabled={action.isPending}
+          disabled={hasInFlightAction}
           aria-label="Project actions"
         >
-          {action.isPending ? (
+          {hasInFlightAction || isDeploying ? (
             <span className="h-3 w-3 animate-spin rounded-full border border-current border-t-transparent" />
           ) : (
             <MoreHorizontal className="h-4 w-4" />
@@ -130,7 +153,7 @@ export function ProjectActions({
           .map((control) => (
             <DropdownMenuItem
               key={control.key}
-              disabled={control.disabled || action.isPending}
+              disabled={control.disabled || hasInFlightAction}
               onSelect={() => runControl(control.key)}
             >
               <control.icon />
@@ -161,10 +184,10 @@ export function ProjectActions({
                 key={control.key}
                 variant={control.key === 'deploy' ? 'default' : 'secondary'}
                 size="sm"
-                disabled={control.disabled || action.isPending}
+                disabled={control.disabled || (control.key !== 'deploy' && hasInFlightAction)}
                 onClick={() => runControl(control.key)}
               >
-                {pendingAction === control.key ? (
+                {pendingAction === control.key || ('spinning' in control && control.spinning) ? (
                   <span className="h-3 w-3 animate-spin rounded-full border border-current border-t-transparent" />
                 ) : (
                   <control.icon className="h-3.5 w-3.5" />
@@ -185,11 +208,15 @@ export function ProjectActions({
         <div className={cn('flex items-center gap-2 md:hidden', className)}>
           <Button
             size="sm"
-            disabled={action.isPending}
+            disabled={hasInFlightAction}
             onClick={() => setDeployOpen(true)}
           >
-            <UploadCloud className="h-3.5 w-3.5" />
-            Deploy
+            {isDeploying ? (
+              <span className="h-3 w-3 animate-spin rounded-full border border-current border-t-transparent" />
+            ) : (
+              <UploadCloud className="h-3.5 w-3.5" />
+            )}
+            {isDeploying ? 'Deploying…' : 'Deploy'}
           </Button>
           {actionMenu}
         </div>
@@ -216,11 +243,11 @@ export function ProjectActions({
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  disabled={control.disabled || action.isPending}
+                  disabled={control.disabled || (control.key !== 'deploy' && hasInFlightAction)}
                   onClick={() => runControl(control.key)}
                   aria-label={control.label}
                 >
-                  {pendingAction === control.key ? (
+                  {pendingAction === control.key || ('spinning' in control && control.spinning) ? (
                     <span className="h-3 w-3 animate-spin rounded-full border border-current border-t-transparent" />
                   ) : (
                     <control.icon className="h-3.5 w-3.5" />

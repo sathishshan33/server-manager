@@ -1155,7 +1155,10 @@ export function ProjectForm({
               min={0}
               max={100}
               value={values.maxRestarts}
-              onChange={(event) => update('maxRestarts', Number(event.target.value))}
+              onChange={(event) => {
+                const parsed = Number(event.target.value);
+                if (Number.isFinite(parsed)) update('maxRestarts', parsed);
+              }}
             />
           </Field>
           <Field label="Restart delay (ms)">
@@ -1164,7 +1167,10 @@ export function ProjectForm({
               min={0}
               max={300000}
               value={values.restartDelayMs}
-              onChange={(event) => update('restartDelayMs', Number(event.target.value))}
+              onChange={(event) => {
+                const parsed = Number(event.target.value);
+                if (Number.isFinite(parsed)) update('restartDelayMs', parsed);
+              }}
             />
           </Field>
         </div>
@@ -1177,7 +1183,10 @@ export function ProjectForm({
             min={500}
             max={120000}
             value={values.stopTimeoutMs}
-            onChange={(event) => update('stopTimeoutMs', Number(event.target.value))}
+            onChange={(event) => {
+              const parsed = Number(event.target.value);
+              if (Number.isFinite(parsed)) update('stopTimeoutMs', parsed);
+            }}
             className="sm:max-w-[220px]"
           />
         </Field>

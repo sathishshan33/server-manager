@@ -42,7 +42,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
-import { useProjects } from '@/hooks/use-queries';
+import { useActiveTasks, useProjects } from '@/hooks/use-queries';
 import {
   useAddTunnelRule,
   useDeleteTunnelRule,
@@ -60,6 +60,7 @@ function statusBadgeClass(status: string | null | undefined): string {
 
 export function TunnelsPage() {
   const tunnelQuery = useTunnelStatus();
+  const activeTasks = useActiveTasks();
   const projectsQuery = useProjects();
   const addMutation = useAddTunnelRule();
   const updateMutation = useUpdateTunnelRule();
@@ -85,10 +86,27 @@ export function TunnelsPage() {
   const [deleteTarget, setDeleteTarget] = React.useState<CloudflareIngressRule | null>(null);
   const [deleteDns, setDeleteDns] = React.useState(false);
 
-  const projectsWithPorts = React.useMemo(
-    () => (projectsQuery.data ?? []).filter((p) => p.port !== null && p.port !== undefined),
-    [projectsQuery.data],
-  );
+  const projectPortOptions = React.useMemo(() => {
+    const options: Array<{ key: string; label: string; port: number }> = [];
+    for (const p of projectsQuery.data ?? []) {
+      const seenPorts = new Set<number>();
+      if (p.port !== null && p.port !== undefined) {
+        seenPorts.add(p.port);
+        options.push({ key: `${p.id}:main:${p.port}`, label: `${p.name} (:${p.port})`, port: p.port });
+      }
+      for (const runner of p.runners ?? []) {
+        if (runner.port !== null && runner.port !== undefined && !seenPorts.has(runner.port)) {
+          seenPorts.add(runner.port);
+          options.push({
+            key: `${p.id}:${runner.id}:${runner.port}`,
+            label: `${p.name} · ${runner.label} (:${runner.port})`,
+            port: runner.port,
+          });
+        }
+      }
+    }
+    return options;
+  }, [projectsQuery.data]);
 
   const filteredRules = React.useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -102,11 +120,14 @@ export function TunnelsPage() {
     });
   }, [data?.rules, search]);
 
+  const syncRunning =
+    syncMutation.isPending || Boolean(activeTasks.data?.system.tunnelSyncRunning);
+
   const anyMutating =
     addMutation.isPending ||
     updateMutation.isPending ||
     deleteMutation.isPending ||
-    syncMutation.isPending;
+    syncRunning;
 
   const openAddModal = () => {
     setEditingRule(null);
@@ -166,9 +187,9 @@ export function TunnelsPage() {
                 disabled={anyMutating}
               >
                 <RefreshCw
-                  className={cn('mr-1.5 h-3.5 w-3.5', syncMutation.isPending && 'animate-spin')}
+                  className={cn('mr-1.5 h-3.5 w-3.5', syncRunning && 'animate-spin')}
                 />
-                Sync from Cloudflare
+                {syncRunning ? 'Syncing…' : 'Sync from Cloudflare'}
               </Button>
             ) : null}
             {configured ? (
@@ -441,23 +462,24 @@ export function TunnelsPage() {
                 <div className="space-y-1.5">
                   <Label className="text-xs">Quick-fill from Project</Label>
                   <Select
-                    value=""
-                    onValueChange={(port) => {
-                      if (port) setFormService(`http://127.0.0.1:${port}`);
+                    key={editingRule?.id ?? 'new'}
+                    onValueChange={(selectedKey) => {
+                      const match = projectPortOptions.find((opt) => opt.key === selectedKey);
+                      if (match) setFormService(`http://127.0.0.1:${match.port}`);
                     }}
-                    disabled={projectsWithPorts.length === 0}
+                    disabled={projectPortOptions.length === 0}
                   >
                     <SelectTrigger>
                       <SelectValue
                         placeholder={
-                          projectsWithPorts.length > 0 ? 'Pick project port' : 'No project ports'
+                          projectPortOptions.length > 0 ? 'Pick project port' : 'No project ports'
                         }
                       />
                     </SelectTrigger>
                     <SelectContent>
-                      {projectsWithPorts.map((p) => (
-                        <SelectItem key={p.id} value={String(p.port)}>
-                          {p.name} (:{p.port})
+                      {projectPortOptions.map((opt) => (
+                        <SelectItem key={opt.key} value={opt.key}>
+                          {opt.label}
                         </SelectItem>
                       ))}
                     </SelectContent>

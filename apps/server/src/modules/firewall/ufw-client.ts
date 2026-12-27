@@ -16,6 +16,7 @@ import { config } from '../../config.js';
 import { AppError } from '../../lib/errors.js';
 
 const BRIDGE_TIMEOUT_MS = 25_000;
+const MAX_BRIDGE_RESPONSE_BYTES = 4 * 1024 * 1024;
 
 export class UfwBridgeUnavailableError extends AppError {
   constructor(message: string) {
@@ -57,6 +58,7 @@ function sendBridgeRequest<T = UfwStatusData>(action: UfwBridgeAction): Promise<
         }),
       );
     }, BRIDGE_TIMEOUT_MS);
+    timer.unref();
 
     socket.setEncoding('utf8');
 
@@ -66,6 +68,15 @@ function sendBridgeRequest<T = UfwStatusData>(action: UfwBridgeAction): Promise<
 
     socket.on('data', (chunk: string) => {
       buffer += chunk;
+      if (buffer.length > MAX_BRIDGE_RESPONSE_BYTES) {
+        finishError(
+          new AppError('Firewall bridge response exceeded size limit', {
+            statusCode: 502,
+            code: 'ufw_bridge_protocol',
+          }),
+        );
+        return;
+      }
       const idx = buffer.indexOf('\n');
       if (idx === -1) return;
       const line = buffer.slice(0, idx).trim();

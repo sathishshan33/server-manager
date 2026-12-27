@@ -18,23 +18,30 @@ export async function sendFirewallTwoFactorEmail(to: string, code: string): Prom
     host: config.smtp.host,
     port: config.smtp.port,
     secure: config.smtp.secure,
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 15_000,
     auth:
       config.smtp.user || config.smtp.pass
         ? { user: config.smtp.user, pass: config.smtp.pass }
         : undefined,
   });
 
-  await transporter.sendMail({
-    from: config.smtp.from,
-    to,
-    subject: 'Server-manager Firewall 2FA Verification Code',
-    text: [
-      'Your Server-manager Firewall verification code is:',
-      '',
-      `  ${code}`,
-      '',
-      'This 6-digit code expires in 2 minutes.',
-      'If you did not request this code, check your Server-manager session immediately.',
-    ].join('\n'),
-  });
+  try {
+    await transporter.sendMail({
+      from: config.smtp.from,
+      to,
+      subject: 'Server-manager Firewall 2FA Verification Code',
+      text: [
+        'Your Server-manager Firewall verification code is:',
+        '',
+        `  ${code}`,
+        '',
+        'This 6-digit code expires in 2 minutes.',
+        'If you did not request this code, check your Server-manager session immediately.',
+      ].join('\n'),
+    });
+  } finally {
+    transporter.close();
+  }
 }

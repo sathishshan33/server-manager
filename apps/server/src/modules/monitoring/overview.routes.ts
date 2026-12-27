@@ -6,14 +6,18 @@ export async function registerOverviewRoutes(
   app: FastifyInstance,
   overviewService: import('./overview.service.js').OverviewService,
 ): Promise<void> {
-  app.get('/api/health', async () => {
-    return {
-      status: 'ok',
-      name: 'Server-manager',
-      version: config.version,
-      uptimeSeconds: Math.floor(process.uptime()),
-    };
-  });
+  app.get(
+    '/api/health',
+    { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } },
+    async () => {
+      return {
+        status: 'ok',
+        name: 'Server-manager',
+        version: config.version,
+        uptimeSeconds: Math.floor(process.uptime()),
+      };
+    },
+  );
 
   app.get('/api/overview', { preHandler: requireAuth }, async () => {
     return overviewService.build();

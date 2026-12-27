@@ -19,17 +19,25 @@ interface Sample {
 }
 
 function toSamples(rows: UptimeCheckRow[]): Sample[] {
-  return rows
-    .map((row) => ({
-      ts: row.checkedAt.getTime(),
+  const mapped: Sample[] = new Array(rows.length);
+  let ordered = true;
+  let prevTs = -Infinity;
+  for (let i = 0; i < rows.length; i += 1) {
+    const row = rows[i]!;
+    const ts = row.checkedAt.getTime();
+    if (ts < prevTs) ordered = false;
+    prevTs = ts;
+    mapped[i] = {
+      ts,
       intervalMs: Math.max(1, row.intervalSeconds) * 1000,
       intervalSeconds: row.intervalSeconds,
       network: row.network,
       responseTimeMs: row.responseTimeMs,
       error: row.error,
       checkedAt: row.checkedAt,
-    }))
-    .sort((a, b) => a.ts - b.ts);
+    };
+  }
+  return ordered ? mapped : mapped.sort((a, b) => a.ts - b.ts);
 }
 
 function pct(value: number): number {
@@ -69,6 +77,9 @@ export function calculateUptimeStats(
   let networkFailures = 0;
   let previousNetwork: Sample['network'] | null = null;
   const latencies: number[] = [];
+  let latencySum = 0;
+  let minLatency: number | null = null;
+  let maxLatency: number | null = null;
 
   let currentStreakMs = 0;
   let outageStart: number | null = null;
@@ -114,7 +125,13 @@ export function calculateUptimeStats(
 
     if (sample.network === 'ok') {
       networkOk += 1;
-      if (sample.responseTimeMs !== null) latencies.push(sample.responseTimeMs);
+      if (sample.responseTimeMs !== null) {
+        const ms = sample.responseTimeMs;
+        latencies.push(ms);
+        latencySum += ms;
+        if (minLatency === null || ms < minLatency) minLatency = ms;
+        if (maxLatency === null || ms > maxLatency) maxLatency = ms;
+      }
     } else if (sample.network === 'down') {
       networkDown += 1;
       if (previousNetwork !== 'down') networkFailures += 1;
@@ -217,11 +234,9 @@ export function calculateUptimeStats(
     },
     network: {
       averageResponseTimeMs:
-        latencies.length > 0
-          ? round(latencies.reduce((sum, value) => sum + value, 0) / latencies.length)
-          : null,
-      minResponseTimeMs: latencies.length > 0 ? Math.min(...latencies) : null,
-      maxResponseTimeMs: latencies.length > 0 ? Math.max(...latencies) : null,
+        latencies.length > 0 ? round(latencySum / latencies.length) : null,
+      minResponseTimeMs: minLatency,
+      maxResponseTimeMs: maxLatency,
       p95ResponseTimeMs: percentile(latencies, 0.95),
       longestOutageMs: Math.round(longestOutageMs),
       longestOutageChecks,

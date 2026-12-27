@@ -8,7 +8,7 @@ import type {
   SystemHardware,
   TemperatureReading,
 } from '@server-manager/shared';
-import { systemCpuCoreUsage, systemDisks } from '../../lib/process-metrics.js';
+import { refreshSystemDisks, systemCpuCoreUsage } from '../../lib/process-metrics.js';
 
 const CPU_SENSOR_CHIPS = /coretemp|k10temp|zenpower|cpu_thermal|x86_pkg_temp|soc_thermal|acpitz/i;
 const MEMORY_SENSOR_CHIPS = /spd5118|jc42|dimm|ram|ee1004/i;
@@ -182,8 +182,11 @@ function readMemory(): MemoryDetails {
   };
 }
 
+let cachedHardware: SystemHardware | null = null;
+
 function readHardware(): SystemHardware {
-  return {
+  if (cachedHardware) return cachedHardware;
+  cachedHardware = {
     hostname: os.hostname(),
     os: readOsName(),
     kernel: os.release(),
@@ -197,9 +200,11 @@ function readHardware(): SystemHardware {
     biosVersion: readDmiValue('bios_version'),
     biosDate: readDmiValue('bios_date'),
   };
+  return cachedHardware;
 }
 
-export function getSystemDetails(): SystemDetails {
+export async function getSystemDetails(): Promise<SystemDetails> {
+  const disks = await refreshSystemDisks();
   return {
     sampledAt: new Date().toISOString(),
     localTime: new Date().toISOString(),
@@ -208,7 +213,7 @@ export function getSystemDetails(): SystemDetails {
     loadAverage: os.loadavg(),
     cpu: readCpu(),
     memory: readMemory(),
-    disks: systemDisks(),
+    disks,
     hardware: readHardware(),
   };
 }

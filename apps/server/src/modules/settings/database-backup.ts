@@ -6,11 +6,14 @@ import { spawn } from 'node:child_process';
 import { pipeline } from 'node:stream/promises';
 import type { DatabaseDumpDto } from '@server-manager/shared';
 import { config } from '../../config.js';
+import { safeChildEnv } from '../../lib/child-env.js';
 import { AppError, NotFoundError } from '../../lib/errors.js';
 import { logger } from '../../lib/logger.js';
+import { taskRegistry } from '../../lib/task-registry.js';
 
 const DUMP_PREFIX = 'server-manager-backup-';
 const BACKUP_DIR = path.join(config.repoRoot, '.tmp', 'backups');
+const DUMP_TIMEOUT_MS = 10 * 60 * 1000;
 const activeDownloads = new Set<string>();
 let activeDumps = 0;
 
@@ -101,13 +104,14 @@ export function endDatabaseDownload(filePath: string): void {
 }
 
 export async function createDatabaseDump(): Promise<DatabaseDumpDto> {
-  if (activeDumps >= 2) {
+  if (activeDumps >= 1) {
     throw new AppError('A database backup is already being prepared', {
       statusCode: 409,
       code: 'database_dump_busy',
     });
   }
   activeDumps += 1;
+  taskRegistry.setSystemTask('databaseDumpRunning', true);
   await ensureBackupDirectory();
 
   const id = randomUUID();
@@ -115,15 +119,21 @@ export async function createDatabaseDump(): Promise<DatabaseDumpDto> {
   const output = createWriteStream(filePath, { mode: 0o600 });
   let stderr = '';
   let child: ReturnType<typeof spawn> | null = null;
+  let dumpTimer: NodeJS.Timeout | null = null;
 
   try {
     const { args, password } = databaseArguments();
     child = spawn(dumpCommand(), args, {
-      env: { ...process.env, MYSQL_PWD: password },
+      env: safeChildEnv({ MYSQL_PWD: password }),
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     if (!child.stdout) throw new Error('mysqldump stdout stream is unavailable');
     const childStdout = child.stdout;
+
+    dumpTimer = setTimeout(() => {
+      if (child && !child.killed) child.kill('SIGKILL');
+    }, DUMP_TIMEOUT_MS);
+    dumpTimer.unref();
 
     child.stderr?.on('data', (chunk: Buffer) => {
       if (stderr.length < 8_000) stderr += chunk.toString('utf8');
@@ -160,7 +170,9 @@ export async function createDatabaseDump(): Promise<DatabaseDumpDto> {
       code: 'database_dump_failed',
     });
   } finally {
+    if (dumpTimer) clearTimeout(dumpTimer);
     activeDumps = Math.max(0, activeDumps - 1);
+    taskRegistry.setSystemTask('databaseDumpRunning', activeDumps > 0);
   }
 }
 

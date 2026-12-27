@@ -13,6 +13,7 @@ const MAX_EXPORT_EVENTS = 20_000;
 const LOG_TYPES: readonly LogType[] = ['stdout', 'stderr', 'system'];
 
 interface StoredEvent {
+  id?: number;
   projectId: string;
   sessionId: string | null;
   runnerId: string | null;
@@ -28,9 +29,11 @@ interface LogCursor {
   t: string;
   f: string;
   l: number;
+  s?: number;
 }
 
 export interface PendingLogEvent {
+  id?: number;
   projectId: string;
   sessionId: string | null;
   sessionUuid: string | null;
@@ -74,6 +77,7 @@ export async function appendLogEvents(events: PendingLogEvent[]): Promise<void> 
   for (const event of events) {
     const file = projectEventsFile(event.projectId, event.sessionUuid);
     const line = JSON.stringify({
+      ...(typeof event.id === 'number' ? { id: event.id } : {}),
       sessionId: event.sessionId,
       ...(event.runnerId ? { runnerId: event.runnerId } : {}),
       ...(event.runnerLabel ? { runnerLabel: event.runnerLabel } : {}),
@@ -107,6 +111,9 @@ function compareEvents(left: StoredEvent, right: StoredEvent): number {
   if (left.timestamp !== right.timestamp) {
     return left.timestamp < right.timestamp ? 1 : -1;
   }
+  if (left.id !== undefined && right.id !== undefined && left.id !== right.id) {
+    return right.id - left.id;
+  }
   if (left.file !== right.file) {
     return left.file < right.file ? 1 : -1;
   }
@@ -114,7 +121,12 @@ function compareEvents(left: StoredEvent, right: StoredEvent): number {
 }
 
 function encodeCursor(event: StoredEvent): string {
-  const cursor: LogCursor = { t: event.timestamp, f: event.file, l: event.line };
+  const cursor: LogCursor = {
+    t: event.timestamp,
+    f: event.file,
+    l: event.line,
+    ...(event.id !== undefined ? { s: event.id } : {}),
+  };
   return Buffer.from(JSON.stringify(cursor), 'utf8').toString('base64url');
 }
 
@@ -131,7 +143,12 @@ function decodeCursor(value: string | undefined): LogCursor | null {
     ) {
       return null;
     }
-    return { t: cursor.t, f: cursor.f, l: cursor.l };
+    return {
+      t: cursor.t,
+      f: cursor.f,
+      l: cursor.l,
+      ...(typeof cursor.s === 'number' && Number.isFinite(cursor.s) ? { s: cursor.s } : {}),
+    };
   } catch {
     return null;
   }
@@ -139,21 +156,33 @@ function decodeCursor(value: string | undefined): LogCursor | null {
 
 function isOlderThanCursor(event: StoredEvent, cursor: LogCursor): boolean {
   if (event.timestamp !== cursor.t) return event.timestamp < cursor.t;
+  if (cursor.s !== undefined && event.id !== undefined && event.id !== cursor.s) {
+    return event.id < cursor.s;
+  }
   if (event.file !== cursor.f) return event.file < cursor.f;
   return event.line < cursor.l;
 }
 
 async function readProjectEvents(projectId: string): Promise<StoredEvent[]> {
   const directory = path.join(config.logDir, projectId);
-  let files: string[];
+  let rawFiles: string[];
   try {
-    files = (await readdir(directory)).filter((file) => file.includes(EVENT_SUFFIX));
+    rawFiles = (await readdir(directory)).filter((file) => file.includes(EVENT_SUFFIX));
   } catch {
     return [];
   }
+  if (rawFiles.length === 0) return [];
+
+  const filesWithMtime = await Promise.all(
+    rawFiles.map(async (file) => {
+      const info = await stat(path.join(directory, file)).catch(() => null);
+      return { file, mtimeMs: info?.mtimeMs ?? 0 };
+    }),
+  );
+  filesWithMtime.sort((a, b) => b.mtimeMs - a.mtimeMs);
 
   const events: StoredEvent[] = [];
-  for (const file of files) {
+  for (const { file } of filesWithMtime) {
     let content: string;
     try {
       content = await readFile(path.join(directory, file), 'utf8');
@@ -175,6 +204,9 @@ async function readProjectEvents(projectId: string): Promise<StoredEvent[]> {
           continue;
         }
         events.push({
+          ...(typeof parsed.id === 'number' && Number.isFinite(parsed.id)
+            ? { id: parsed.id }
+            : {}),
           projectId,
           sessionId: typeof parsed.sessionId === 'string' ? parsed.sessionId : null,
           runnerId: typeof parsed.runnerId === 'string' ? parsed.runnerId : null,
@@ -189,6 +221,7 @@ async function readProjectEvents(projectId: string): Promise<StoredEvent[]> {
         // Ignore a partially written trailing line.
       }
     }
+    if (events.length >= MAX_HISTORY_EVENTS * 2) break;
   }
 
   events.sort(compareEvents);
@@ -206,6 +239,7 @@ function matchesQuery(event: StoredEvent, query: LogQuery, cursor: LogCursor | n
 
 function toLogEntry(event: StoredEvent): LogEntry {
   return {
+    ...(event.id !== undefined ? { id: event.id } : {}),
     projectId: event.projectId,
     sessionId: event.sessionId,
     runnerId: event.runnerId,

@@ -1,10 +1,13 @@
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { readdirSync, readFileSync, statfsSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import type { DiskUsage } from '@server-manager/shared';
 import { isLinux } from './process-identity.js';
+
+const execFileAsync = promisify(execFile);
 
 const CLOCK_TICKS = 100; // Linux USER_HZ is effectively always 100 for /proc.
 const PAGE_SIZE = 4096;
@@ -45,6 +48,7 @@ interface LsblkDevice {
 }
 
 let diskCache: { at: number; disks: DiskUsage[] } = { at: 0, disks: [] };
+let diskRefreshPromise: Promise<DiskUsage[]> | null = null;
 
 export interface TreeMetrics {
   cpuPercent: number;
@@ -323,11 +327,11 @@ function readDiskTemperature(diskName: string): number | null {
   return null;
 }
 
-function collectFromLsblk(): DiskUsage[] {
-  const raw = execFileSync(
+async function collectFromLsblkAsync(): Promise<DiskUsage[]> {
+  const { stdout: raw } = await execFileAsync(
     'lsblk',
     ['-J', '-b', '-o', 'NAME,TYPE,SIZE,FSTYPE,LABEL,MOUNTPOINT,MODEL'],
-    { encoding: 'utf8', timeout: 2_500, maxBuffer: 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] },
+    { encoding: 'utf8', timeout: 2_500, maxBuffer: 1024 * 1024 },
   );
   const parsed = JSON.parse(raw) as { blockdevices?: LsblkDevice[] };
   const roots = Array.isArray(parsed.blockdevices) ? parsed.blockdevices : [];
@@ -430,24 +434,47 @@ function sortDisks(a: DiskUsage, b: DiskUsage): number {
   return (a.mountpoint ?? a.device).localeCompare(b.mountpoint ?? b.device);
 }
 
-export function systemDisks(): DiskUsage[] {
+export async function refreshSystemDisks(): Promise<DiskUsage[]> {
   if (!isLinux) return [];
   if (Date.now() - diskCache.at < DISK_CACHE_MS) return diskCache.disks;
-  let disks: DiskUsage[] = [];
-  try {
-    disks = collectFromLsblk();
-  } catch {
-    disks = [];
-  }
-  if (disks.length === 0) {
+  if (diskRefreshPromise) return diskRefreshPromise;
+
+  diskRefreshPromise = (async () => {
+    let disks: DiskUsage[] = [];
     try {
-      disks = collectFromProcMounts();
+      disks = await collectFromLsblkAsync();
     } catch {
       disks = [];
     }
+    if (disks.length === 0) {
+      try {
+        disks = collectFromProcMounts();
+      } catch {
+        disks = [];
+      }
+    }
+    diskCache = { at: Date.now(), disks };
+    return disks;
+  })().finally(() => {
+    diskRefreshPromise = null;
+  });
+
+  return diskRefreshPromise;
+}
+
+export function systemDisks(): DiskUsage[] {
+  if (!isLinux) return [];
+  if (Date.now() - diskCache.at >= DISK_CACHE_MS) {
+    if (diskCache.at === 0) {
+      try {
+        diskCache = { at: Date.now(), disks: collectFromProcMounts() };
+      } catch {
+        diskCache = { at: Date.now(), disks: [] };
+      }
+    }
+    void refreshSystemDisks();
   }
-  diskCache = { at: Date.now(), disks };
-  return disks;
+  return diskCache.disks;
 }
 
 export function systemMetrics() {

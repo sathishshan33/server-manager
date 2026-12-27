@@ -97,20 +97,3 @@ export const STATUS_META: Record<
     border: 'border-danger/25',
   },
 };
-
-export function statusLabel(status: string): string {
-  return status.charAt(0).toUpperCase() + status.slice(1);
-}
-
-export async function copyText(value: string): Promise<void> {
-  await navigator.clipboard.writeText(value);
-}
-
-export function concatQuery(params: Record<string, string | number | boolean | undefined>): string {
-  const query = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== '') query.set(key, String(value));
-  }
-  const result = query.toString();
-  return result ? `?${result}` : '';
-}

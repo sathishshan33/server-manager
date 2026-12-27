@@ -1,4 +1,4 @@
-import { and, eq, lt } from 'drizzle-orm';
+import { asc, eq, inArray, lt } from 'drizzle-orm';
 import type { AuthSession } from '../../types/internal.js';
 import { db } from '../../db/client.js';
 import { authSessions } from '../../db/schema.js';
@@ -27,6 +27,15 @@ export async function findAuthSession(tokenHash: string): Promise<AuthSession | 
   return row ?? null;
 }
 
+export async function findAuthSessionById(sessionId: string): Promise<AuthSession | null> {
+  const [row] = await db
+    .select()
+    .from(authSessions)
+    .where(eq(authSessions.id, sessionId))
+    .limit(1);
+  return row ?? null;
+}
+
 export async function touchAuthSession(tokenHash: string): Promise<void> {
   await db
     .update(authSessions)
@@ -42,8 +51,19 @@ export async function deleteExpiredAuthSessions(): Promise<void> {
   await db.delete(authSessions).where(lt(authSessions.expiresAt, new Date()));
 }
 
-export async function deleteSessionsForUser(username: string): Promise<void> {
-  await db
-    .delete(authSessions)
-    .where(and(eq(authSessions.username, username), lt(authSessions.expiresAt, new Date())));
+export async function pruneUserAuthSessions(
+  username: string,
+  maxActiveSessions = 25,
+): Promise<void> {
+  await deleteExpiredAuthSessions();
+  const rows = await db
+    .select({ id: authSessions.id })
+    .from(authSessions)
+    .where(eq(authSessions.username, username))
+    .orderBy(asc(authSessions.lastSeenAt));
+  if (rows.length <= maxActiveSessions) return;
+  const excessIds = rows.slice(0, rows.length - maxActiveSessions).map((r) => r.id);
+  if (excessIds.length > 0) {
+    await db.delete(authSessions).where(inArray(authSessions.id, excessIds));
+  }
 }

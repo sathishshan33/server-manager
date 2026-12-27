@@ -1,4 +1,5 @@
 import type {
+  ActiveTasksSnapshot,
   DeploymentDto,
   DeployRequest,
   DirectorySuggestion,
@@ -73,6 +74,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     credentials: 'same-origin',
     ...options,
     headers: {
+      'X-Requested-With': 'XMLHttpRequest',
       ...(options.body ? { 'Content-Type': 'application/json' } : {}),
       ...options.headers,
     },
@@ -131,6 +133,7 @@ export const api = {
   },
   overview: () => request<OverviewResponse>('/api/overview'),
   daemon: () => request<DaemonInfo>('/api/daemon'),
+  tasks: () => request<ActiveTasksSnapshot>('/api/tasks'),
   projects: {
     list: () => request<ProjectDto[]>('/api/projects'),
     systemdUnits: () =>

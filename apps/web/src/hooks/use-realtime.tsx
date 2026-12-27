@@ -2,6 +2,7 @@ import * as React from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import type {
+  ActiveTasksSnapshot,
   DeploymentDto,
   LogEntry,
   OverviewResponse,
@@ -51,6 +52,7 @@ export function RealtimeProvider({
   const reconnectAttemptRef = React.useRef(0);
   const retryTimerRef = React.useRef<number | null>(null);
   const stoppedRef = React.useRef(false);
+  const prevTasksRef = React.useRef<ActiveTasksSnapshot | null>(null);
 
   const send = React.useCallback((message: WsClientMessage) => {
     const socket = socketRef.current;
@@ -184,6 +186,50 @@ export function RealtimeProvider({
           void queryClient.invalidateQueries({
             queryKey: ['project-deployments', deployment.projectId],
           });
+          void queryClient.invalidateQueries({
+            queryKey: ['deployment-detail', deployment.id],
+          });
+          break;
+        }
+        case 'tasks': {
+          const nextTasks = message.data as ActiveTasksSnapshot;
+          const prevTasks = prevTasksRef.current;
+          prevTasksRef.current = nextTasks;
+          queryClient.setQueryData(['active-tasks'], nextTasks);
+
+          if (prevTasks) {
+            const nextDeployIds = new Set(nextTasks.deployments.map((d) => d.deploymentId));
+            for (const oldDeploy of prevTasks.deployments) {
+              if (!nextDeployIds.has(oldDeploy.deploymentId)) {
+                void queryClient.invalidateQueries({ queryKey: ['overview'] });
+                void queryClient.invalidateQueries({ queryKey: ['projects'] });
+                void queryClient.invalidateQueries({ queryKey: ['project', oldDeploy.projectId] });
+                void queryClient.invalidateQueries({ queryKey: ['deployments'] });
+                void queryClient.invalidateQueries({
+                  queryKey: ['project-deployments', oldDeploy.projectId],
+                });
+                void queryClient.invalidateQueries({
+                  queryKey: ['deployment-detail', oldDeploy.deploymentId],
+                });
+              }
+            }
+
+            const nextGroupIds = new Set(nextTasks.groupActions.map((g) => g.groupId));
+            if (prevTasks.groupActions.some((g) => !nextGroupIds.has(g.groupId))) {
+              void queryClient.invalidateQueries({ queryKey: ['projects'] });
+              void queryClient.invalidateQueries({ queryKey: ['overview'] });
+            }
+
+            if (prevTasks.system.uptimeCheckRunning && !nextTasks.system.uptimeCheckRunning) {
+              void queryClient.invalidateQueries({ queryKey: ['uptime'] });
+            }
+            if (prevTasks.system.maintenanceRunning && !nextTasks.system.maintenanceRunning) {
+              void queryClient.invalidateQueries({ queryKey: ['uptime'] });
+            }
+            if (prevTasks.system.tunnelSyncRunning && !nextTasks.system.tunnelSyncRunning) {
+              void queryClient.invalidateQueries({ queryKey: ['tunnels', 'status'] });
+            }
+          }
           break;
         }
         case 'notification': {

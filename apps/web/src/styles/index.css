@@ -168,8 +168,9 @@
 
   .terminal-line {
     display: grid;
-    grid-template-columns: 156px 58px minmax(0, 1fr);
-    gap: 14px;
+    grid-template-columns: 92px 62px minmax(0, 1fr);
+    align-items: baseline;
+    gap: 10px;
     padding: 2px 14px;
     border-left: 2px solid transparent;
     font-family: var(--font-mono);
@@ -183,21 +184,23 @@
   }
 
   .terminal-line[data-type='stderr'] {
-    border-left-color: rgb(255 107 107 / 0.5);
-    color: #f3b7b7;
+    border-left-color: rgb(255 107 107 / 0.55);
+    background: rgb(255 107 107 / 0.02);
+    color: #f5c2c2;
   }
 
   .terminal-line[data-type='system'] {
-    border-left-color: rgb(94 234 212 / 0.32);
-    color: #9ca3af;
+    border-left-color: rgb(103 232 249 / 0.45);
+    background: rgb(103 232 249 / 0.015);
+    color: #b6d8e4;
   }
 
   @media (max-width: 720px) {
     .terminal-line {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 1px;
-      padding-top: 4px;
-      padding-bottom: 4px;
+      grid-template-columns: 58px minmax(0, 1fr);
+      gap: 8px;
+      padding-top: 3px;
+      padding-bottom: 3px;
     }
 
     .terminal-time {
@@ -206,7 +209,6 @@
 
     .terminal-kind {
       font-size: 9px;
-      opacity: 0.75;
     }
   }
 

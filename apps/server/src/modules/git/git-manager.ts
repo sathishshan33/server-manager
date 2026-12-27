@@ -64,22 +64,36 @@ function summarizeError(stderr: string, fallback: string): string {
   return cleaned || fallback;
 }
 
+const GIT_ERROR_LINE_RE =
+  /^\s*(?:remote:\s*)?(?:fatal|error|warning|err)\b|permission denied|authentication failed|could not resolve host|repository not found|connection refused|unable to access|failed to push|failed to/i;
+
+function classifyGitStderr(line: string): 'stderr' | 'system' {
+  return GIT_ERROR_LINE_RE.test(line) ? 'stderr' : 'system';
+}
+
 function lineStreamer(log?: GitLogFn) {
   const buffers: Record<'stdout' | 'stderr', string> = { stdout: '', stderr: '' };
   return {
     onStdout(chunk: string) {
       const { lines, rest } = splitLines(buffers.stdout + chunk);
       buffers.stdout = rest;
-      for (const line of lines) log?.('stdout', line);
+      for (const line of lines) {
+        if (line.trim()) log?.('stdout', line);
+      }
     },
     onStderr(chunk: string) {
       const { lines, rest } = splitLines(buffers.stderr + chunk);
       buffers.stderr = rest;
-      for (const line of lines) log?.('stderr', line);
+      for (const line of lines) {
+        if (line.trim()) log?.(classifyGitStderr(line), line);
+      }
     },
     flush() {
       if (buffers.stdout.trim()) log?.('stdout', buffers.stdout.trim());
-      if (buffers.stderr.trim()) log?.('stderr', buffers.stderr.trim());
+      if (buffers.stderr.trim()) {
+        const line = buffers.stderr.trim();
+        log?.(classifyGitStderr(line), line);
+      }
       buffers.stdout = '';
       buffers.stderr = '';
     },
@@ -88,7 +102,17 @@ function lineStreamer(log?: GitLogFn) {
 
 function splitLines(text: string): { lines: string[]; rest: string } {
   const parts = text.split('\n');
-  return { lines: parts.slice(0, -1).map((line) => line.replace(/\r$/, '')), rest: parts.at(-1) ?? '' };
+  return {
+    lines: parts
+      .slice(0, -1)
+      .map((line) => {
+        const trimmed = line.replace(/\r+$/, '');
+        if (!trimmed.includes('\r')) return trimmed;
+        const segments = trimmed.split('\r');
+        return segments.filter((s) => s.trim().length > 0).pop() ?? '';
+      }),
+    rest: parts.at(-1) ?? '',
+  };
 }
 
 export class GitManager {
@@ -420,5 +444,3 @@ function normalizeRemote(remote: string): string {
     .replace(/\.git$/, '')
     .replace(/\/+$/, '');
 }
-
-export const gitManager = new GitManager();

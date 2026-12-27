@@ -89,4 +89,16 @@ describe('uptime analytics', () => {
     expect(downPoint).toBeTruthy();
     expect(timeline.points.filter((point) => point.recordedChecks > 0)).toHaveLength(3);
   });
+
+  it('handles 150,000+ samples without call stack overflow', () => {
+    const count = 150_000;
+    const rows: UptimeCheckRow[] = new Array(count);
+    for (let i = 0; i < count; i += 1) {
+      rows[i] = row(i * 60, 60, 'ok', (i % 90) + 5);
+    }
+    const stats = calculateUptimeStats(rows, new Date(base), new Date(base + count * 60_000));
+    expect(stats.counts.recordedChecks).toBe(count);
+    expect(stats.network.minResponseTimeMs).toBe(5);
+    expect(stats.network.maxResponseTimeMs).toBe(94);
+  });
 });

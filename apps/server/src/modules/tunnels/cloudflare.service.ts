@@ -7,6 +7,7 @@ import type {
 import { config } from '../../config.js';
 import type { CloudflareTunnelRouteRow } from '../../db/schema.js';
 import { AppError, ConflictError, NotFoundError } from '../../lib/errors.js';
+import { taskRegistry } from '../../lib/task-registry.js';
 import {
   deleteTunnelRouteRow,
   findTunnelRouteRow,
@@ -365,6 +366,12 @@ export class CloudflareTunnelService {
    * updates the local database table.
    */
   syncFromCloudflare(): Promise<CloudflareTunnelStatusResponse> {
+    if (taskRegistry.isSystemTaskRunning('tunnelSyncRunning')) {
+      return Promise.reject(
+        new ConflictError('Cloudflare tunnel sync is already in progress'),
+      );
+    }
+    taskRegistry.setSystemTask('tunnelSyncRunning', true);
     return this.serialize(async () => {
       const { accountId, tunnelId, apiToken } = this.requireCredentials();
       const { tunnel, hostnameEntries, catchAll } = await this.readCurrentConfig(
@@ -388,6 +395,8 @@ export class CloudflareTunnelService {
 
       const rows = await listTunnelRouteRows();
       return this.rowsToStatusResponse(rows);
+    }).finally(() => {
+      taskRegistry.setSystemTask('tunnelSyncRunning', false);
     });
   }
 

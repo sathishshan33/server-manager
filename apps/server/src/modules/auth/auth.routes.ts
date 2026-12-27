@@ -15,9 +15,10 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
   app.post(
     '/api/auth/login',
     {
+      bodyLimit: 4 * 1024,
       config: {
         rateLimit: {
-          max: 8,
+          max: 6,
           timeWindow: '1 minute',
         },
       },
@@ -27,7 +28,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       const auth = app.authService;
       let token: string;
       try {
-        token = await auth.authenticate(input.username, input.password);
+        token = await auth.authenticate(input.username, input.password, request.ip);
       } catch (error) {
         if (error instanceof UnauthorizedError) {
           request.log.warn({ ip: request.ip }, 'failed login attempt');
@@ -49,7 +50,10 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
     },
     async (request, reply) => {
-      await app.authService.logout(request);
+      const revokedSessionId = await app.authService.logout(request);
+      if (revokedSessionId) {
+        app.realtimeHub.disconnectSession(revokedSessionId);
+      }
       app.authService.clearSessionCookie(reply);
       return { ok: true };
     },

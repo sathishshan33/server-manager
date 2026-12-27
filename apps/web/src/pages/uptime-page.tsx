@@ -39,6 +39,7 @@ import {
   useUptimeTimeline,
   type UptimeRange,
 } from '@/hooks/use-uptime';
+import { useActiveTasks } from '@/hooks/use-queries';
 import { cn, formatUptime, relativeTime } from '@/lib/utils';
 
 type RangePreset = '24h' | '7d' | '30d' | '90d' | '1y' | 'custom';
@@ -267,7 +268,9 @@ function SectionTitle({
 
 export function UptimePage() {
   const status = useUptimeStatus();
+  const activeTasks = useActiveTasks();
   const runCheck = useRunUptimeCheck();
+  const checkBusy = runCheck.isPending || Boolean(activeTasks.data?.system.uptimeCheckRunning);
   const [settingsOpen, setSettingsOpen] = React.useState(false);
   const [preset, setPreset] = React.useState<RangePreset>('24h');
   const [refreshNonce, setRefreshNonce] = React.useState(0);
@@ -354,14 +357,14 @@ export function UptimePage() {
               variant="outline"
               size="sm"
               onClick={() => runCheck.mutate()}
-              disabled={runCheck.isPending}
+              disabled={checkBusy}
             >
-              {runCheck.isPending ? (
+              {checkBusy ? (
                 <span className="h-3 w-3 animate-spin rounded-full border border-current border-t-transparent" />
               ) : (
                 <Play className="h-3 w-3" />
               )}
-              Check now
+              {checkBusy ? 'Checking…' : 'Check now'}
             </Button>
           </>
         }

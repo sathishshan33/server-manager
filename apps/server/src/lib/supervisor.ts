@@ -10,8 +10,8 @@ export interface RunResult {
 }
 
 import { spawn } from 'node:child_process';
+import { StringDecoder } from 'node:string_decoder';
 import { AppError, errorMessage } from './errors.js';
-import { actionQueue } from './async-queue.js';
 
 export interface RunOptions {
   cwd?: string;
@@ -72,13 +72,18 @@ export async function runProcess(
     }, timeoutMs);
     timer.unref();
 
+    const stdoutDecoder = new StringDecoder('utf8');
+    const stderrDecoder = new StringDecoder('utf8');
+
     child.stdout?.on('data', (data: Buffer) => {
-      const chunk = data.toString('utf8');
+      const chunk = stdoutDecoder.write(data);
+      if (!chunk) return;
       options.onStdout?.(chunk);
       if (stdout.length < maxOutputBytes) stdout += chunk.slice(0, maxOutputBytes - stdout.length);
     });
     child.stderr?.on('data', (data: Buffer) => {
-      const chunk = data.toString('utf8');
+      const chunk = stderrDecoder.write(data);
+      if (!chunk) return;
       options.onStderr?.(chunk);
       if (stderr.length < maxOutputBytes) stderr += chunk.slice(0, maxOutputBytes - stderr.length);
     });
@@ -88,10 +93,18 @@ export async function runProcess(
       clearTimeout(timer);
       reject(new AppError(`Failed to run ${file}: ${errorMessage(error)}`, { code: 'spawn_failed' }));
     });
-    child.on('close', (code, signal) => finish({ code, signal, stdout, stderr }));
+    child.on('close', (code, signal) => {
+      const outTail = stdoutDecoder.end();
+      if (outTail) {
+        options.onStdout?.(outTail);
+        if (stdout.length < maxOutputBytes) stdout += outTail.slice(0, maxOutputBytes - stdout.length);
+      }
+      const errTail = stderrDecoder.end();
+      if (errTail) {
+        options.onStderr?.(errTail);
+        if (stderr.length < maxOutputBytes) stderr += errTail.slice(0, maxOutputBytes - stderr.length);
+      }
+      finish({ code, signal, stdout, stderr });
+    });
   });
-}
-
-export function queueAsync<T>(operation: () => Promise<T>): Promise<T> {
-  return actionQueue.run(operation);
 }

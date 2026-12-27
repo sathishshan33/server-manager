@@ -28,7 +28,7 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { toast } from 'sonner';
 import { useAuth } from '@/hooks/use-auth';
-import { useManagerSettings, useOverview } from '@/hooks/use-queries';
+import { useActiveTasks, useManagerSettings, useOverview } from '@/hooks/use-queries';
 import { useUpdateSettings } from '@/hooks/use-project-actions';
 import { useRunMaintenance } from '@/hooks/use-uptime';
 import { api } from '@/lib/api';
@@ -52,6 +52,7 @@ type SetSetting = <K extends keyof ManagerSettings>(
 
 export function SettingsPage() {
   const overview = useOverview();
+  const activeTasks = useActiveTasks();
   const settingsQuery = useManagerSettings();
   const updateSettings = useUpdateSettings();
   const { user, logout } = useAuth();
@@ -59,6 +60,7 @@ export function SettingsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [form, setForm] = React.useState<ManagerSettings | null>(null);
   const [preparingBackup, setPreparingBackup] = React.useState(false);
+  const backupBusy = preparingBackup || Boolean(activeTasks.data?.system.databaseDumpRunning);
 
   React.useEffect(() => {
     if (settingsQuery.data) setForm(settingsQuery.data);
@@ -104,7 +106,7 @@ export function SettingsPage() {
   };
 
   const prepareBackup = async () => {
-    if (preparingBackup) return;
+    if (backupBusy) return;
     setPreparingBackup(true);
     try {
       const dump = await api.settings.prepareDatabaseDump();
@@ -209,11 +211,13 @@ export function SettingsPage() {
             <SystemSection daemon={daemon} system={system} />
           ) : activeSection === 'database' ? (
             <DatabaseSection
-              preparingBackup={preparingBackup}
+              preparingBackup={backupBusy}
               onPrepareBackup={() => void prepareBackup()}
             />
           ) : activeSection === 'maintenance' ? (
-            <MaintenanceSection />
+            <MaintenanceSection
+              serverRunning={Boolean(activeTasks.data?.system.maintenanceRunning)}
+            />
           ) : (
             <AccountSection username={user?.username} onLogout={() => void handleLogout()} />
           )}
@@ -468,8 +472,9 @@ function DatabaseSection({
   );
 }
 
-function MaintenanceSection() {
+function MaintenanceSection({ serverRunning = false }: { serverRunning?: boolean }) {
   const runMaintenance = useRunMaintenance();
+  const isBusy = runMaintenance.isPending || serverRunning;
 
   return (
     <Card className="overflow-hidden">
@@ -516,14 +521,14 @@ function MaintenanceSection() {
           size="sm"
           className="shrink-0"
           onClick={() => runMaintenance.mutate()}
-          disabled={runMaintenance.isPending}
+          disabled={isBusy}
         >
-          {runMaintenance.isPending ? (
+          {isBusy ? (
             <span className="h-3 w-3 animate-spin rounded-full border border-current border-t-transparent" />
           ) : (
             <RefreshCw className="h-3.5 w-3.5" />
           )}
-          {runMaintenance.isPending ? 'Running…' : 'Run now'}
+          {isBusy ? 'Running…' : 'Run now'}
         </Button>
       </div>
     </Card>
@@ -604,7 +609,10 @@ function NumberSetting({
           max={max}
           step={step}
           value={value}
-          onChange={(event) => onChange(Number(event.target.value))}
+          onChange={(event) => {
+            const parsed = Number(event.target.value);
+            if (Number.isFinite(parsed)) onChange(parsed);
+          }}
           className="h-9 pr-14 text-right font-mono text-[12px]"
         />
         <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 font-mono text-[9px] uppercase tracking-wide text-subtle">

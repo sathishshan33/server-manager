@@ -104,6 +104,7 @@ export function LogsPanel() {
             key={selected.id}
             projectId={selected.id}
             projectName={selected.name}
+            runners={selected.runners}
             heightClassName="h-[calc(100vh-300px)] min-h-[420px]"
           />
         </div>

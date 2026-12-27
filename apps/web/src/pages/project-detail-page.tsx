@@ -197,7 +197,12 @@ export function ProjectDetailPage() {
                 Resource history
               </Button>
             </div>
-            <LogViewer projectId={data.id} projectName={data.name} heightClassName="h-[540px]" />
+            <LogViewer
+              projectId={data.id}
+              projectName={data.name}
+              runners={data.runners}
+              heightClassName="h-[540px]"
+            />
           </div>
         </TabsContent>
         <TabsContent value="configuration">

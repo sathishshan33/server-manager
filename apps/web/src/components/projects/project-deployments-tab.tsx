@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Eye, GitCommitHorizontal, RotateCcw, Rocket } from 'lucide-react';
+import { Eye, GitCommitHorizontal, Loader2, RotateCcw, Rocket } from 'lucide-react';
 import type { DeploymentDto, ProjectDto } from '@server-manager/shared';
 import { DeployDialog } from '@/components/projects/deploy-dialog';
 import { DeploymentLogDialog } from '@/components/deployments/deployment-log-dialog';
@@ -7,14 +7,21 @@ import { DeploymentStatusBadge } from '@/components/deployments/deployment-statu
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useProjectDeployments } from '@/hooks/use-queries';
+import { useActiveTasks, useProjectDeployments } from '@/hooks/use-queries';
 import { compactHash, relativeTime } from '@/lib/utils';
 
 export function ProjectDeploymentsTab({ project }: { project: ProjectDto }) {
   const deployments = useProjectDeployments(project.id);
+  const activeTasks = useActiveTasks();
   const [selectedDeployment, setSelectedDeployment] = React.useState<string | null>(null);
   const [redeployCommit, setRedeployCommit] = React.useState<string | null>(null);
   const [deployOpen, setDeployOpen] = React.useState(false);
+
+  const activeDeploy = React.useMemo(
+    () => activeTasks.data?.deployments.find((d) => d.projectId === project.id) ?? null,
+    [activeTasks.data?.deployments, project.id],
+  );
+  const isDeploying = Boolean(activeDeploy);
 
   return (
     <div className="space-y-4">
@@ -26,8 +33,16 @@ export function ProjectDeploymentsTab({ project }: { project: ProjectDto }) {
           </p>
         </div>
         <Button size="sm" onClick={() => setDeployOpen(true)}>
-          <Rocket className="h-3.5 w-3.5" />
-          Deploy latest
+          {isDeploying ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <Rocket className="h-3.5 w-3.5" />
+          )}
+          {isDeploying
+            ? activeDeploy && activeDeploy.step > 0
+              ? `Deploying (${activeDeploy.step}/${activeDeploy.totalSteps})…`
+              : 'Deploying…'
+            : 'Deploy latest'}
         </Button>
       </div>
       <DeployDialog
@@ -106,6 +121,7 @@ export function ProjectDeploymentsTab({ project }: { project: ProjectDto }) {
                         <Button
                           variant="ghost"
                           size="sm"
+                          disabled={isDeploying}
                           onClick={() => setRedeployCommit(deployment.commitHash)}
                         >
                           <RotateCcw className="h-3.5 w-3.5" />
@@ -198,7 +214,7 @@ export function ProjectDeploymentsTab({ project }: { project: ProjectDto }) {
           if (!open) setSelectedDeployment(null);
         }}
         onRedeploy={
-          project.sourceType === 'git'
+          project.sourceType === 'git' && !isDeploying
             ? (deployment) => {
                 if (deployment.commitHash) setRedeployCommit(deployment.commitHash);
               }

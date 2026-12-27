@@ -100,3 +100,11 @@ export function useGitBranches(id: string | undefined, enabled = true) {
 export function useManagerSettings() {
   return useQuery({ queryKey: ['settings'], queryFn: api.settings.get });
 }
+
+export function useActiveTasks() {
+  return useQuery({
+    queryKey: ['active-tasks'],
+    queryFn: api.tasks,
+    staleTime: 3_000,
+  });
+}

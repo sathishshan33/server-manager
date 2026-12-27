@@ -156,9 +156,81 @@ export interface ManualExecutionRunResult {
   exitCode: number | null;
   durationMs: number;
   output: string;
+  logs?: Array<{
+    type: LogType;
+    message: string;
+    timestamp: string;
+  }>;
   error: string | null;
   startedAt: string;
   completedAt: string;
+}
+
+export interface ActiveDeploymentTask {
+  deploymentId: string;
+  projectId: string;
+  projectName: string;
+  branch: string;
+  trigger: 'manual' | 'auto' | 'rollback';
+  step: number;
+  totalSteps: number;
+  stepMessage: string;
+  startedAt: string;
+}
+
+export type ProjectLifecycleTaskAction =
+  | 'start'
+  | 'stop'
+  | 'restart'
+  | 'deleteProcess'
+  | 'deleteProject';
+
+export interface ActiveProjectActionTask {
+  projectId: string;
+  action: ProjectLifecycleTaskAction;
+  runnerIds?: string[];
+  startedAt: string;
+}
+
+export interface ActiveManualExecutionTask {
+  projectId: string;
+  executionId: string;
+  label: string;
+  command: string;
+  workingDirectory: string;
+  startedAt: string;
+  logs: Array<{
+    type: LogType;
+    message: string;
+    timestamp: string;
+  }>;
+}
+
+export interface ActiveGroupActionTask {
+  groupId: string;
+  groupName: string;
+  action: 'start' | 'stop' | 'restart';
+  completedCount: number;
+  totalCount: number;
+  currentProjectId: string | null;
+  currentProjectName: string | null;
+  startedAt: string;
+}
+
+export interface ActiveSystemTasks {
+  databaseDumpRunning: boolean;
+  maintenanceRunning: boolean;
+  uptimeCheckRunning: boolean;
+  tunnelSyncRunning: boolean;
+}
+
+export interface ActiveTasksSnapshot {
+  deployments: ActiveDeploymentTask[];
+  projectActions: ActiveProjectActionTask[];
+  manualExecutions: ActiveManualExecutionTask[];
+  recentManualResults: Record<string, Record<string, ManualExecutionRunResult>>;
+  groupActions: ActiveGroupActionTask[];
+  system: ActiveSystemTasks;
 }
 
 export const PROJECT_DEPENDENCY_KINDS = ['project', 'systemd'] as const;
@@ -680,6 +752,7 @@ export type WsServerMessage =
       };
     }
   | { type: 'notification'; data: { level: 'info' | 'warn' | 'error'; message: string } }
+  | { type: 'tasks'; data: ActiveTasksSnapshot }
   | { type: 'pong' };
 
 export interface ApiErrorBody {

@@ -20,7 +20,7 @@ import { StatusBadge } from '@/components/projects/status-badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useProjectLifecycleAction } from '@/hooks/use-project-actions';
-import { useProjectDeployments } from '@/hooks/use-queries';
+import { useActiveTasks, useProjectDeployments } from '@/hooks/use-queries';
 import {
   compactHash,
   formatBytes,
@@ -38,9 +38,14 @@ export function ProjectOverviewTab({
   onTabChange: (tab: string) => void;
 }) {
   const deployments = useProjectDeployments(project.id);
+  const activeTasks = useActiveTasks();
   const action = useProjectLifecycleAction();
   const runtime = project.runtime;
   const runnerRuntimes = runtime.runners ?? [];
+  const serverBusy = Boolean(
+    activeTasks.data?.deployments.some((d) => d.projectId === project.id) ||
+      activeTasks.data?.projectActions.some((a) => a.projectId === project.id),
+  );
 
   const cards = [
     {
@@ -140,7 +145,9 @@ export function ProjectOverviewTab({
                       const isRunnerActive =
                         runner.status === 'running' || runner.status === 'starting';
                       const isRunnerBusy =
-                        runner.status === 'starting' || runner.status === 'stopping';
+                        runner.status === 'starting' ||
+                        runner.status === 'stopping' ||
+                        serverBusy;
                       return (
                         <div
                           key={runner.runnerId}

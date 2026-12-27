@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import cookie from '@fastify/cookie';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
@@ -11,15 +11,17 @@ import { z } from 'zod';
 import { config } from './config.js';
 import { logger } from './lib/logger.js';
 import { AppError, ValidationError, errorMessage } from './lib/errors.js';
+import { taskRegistry } from './lib/task-registry.js';
 import { closeDatabase, pingDatabase } from './db/client.js';
 import { runMigrations } from './db/migrate.js';
 import { migrateLegacyProjectRunners } from './db/legacy-runner-migration.js';
-import { AuthService } from './modules/auth/auth.service.js';
+import { AuthService, requireAuth } from './modules/auth/auth.service.js';
 import { registerAuthRoutes } from './modules/auth/auth.routes.js';
 import { LogManager } from './modules/logs/log-manager.js';
 import { ProcessManager } from './modules/processes/process-manager.js';
 import { GitManager } from './modules/git/git-manager.js';
 import { DeploymentManager } from './modules/deployments/deployment-manager.js';
+import { failStaleDeployments } from './modules/deployments/deployments.repository.js';
 import { ProjectsService } from './modules/projects/projects.service.js';
 import { listProjectRows } from './modules/projects/projects.repository.js';
 import { SettingsService } from './modules/settings/settings.service.js';
@@ -44,6 +46,100 @@ const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('unsubscribe_logs'), projectId: z.string().uuid() }),
   z.object({ type: z.literal('ping') }),
 ]);
+
+const BOT_PROBE_PREFIXES = [
+  '/wp-',
+  '/wordpress',
+  '/phpmyadmin',
+  '/pma',
+  '/cgi-bin',
+  '/actuator',
+  '/vendor/',
+  '/xmlrpc',
+  '/boaform',
+  '/HNAP1',
+];
+
+function isScannerOrAssetMiss(rawUrl: string): boolean {
+  const pathname = (rawUrl.split('?')[0] ?? rawUrl).toLowerCase();
+  if (pathname.includes('/.') || pathname.includes('..') || pathname.includes('\0')) {
+    return true;
+  }
+  for (const prefix of BOT_PROBE_PREFIXES) {
+    if (pathname.startsWith(prefix.toLowerCase())) return true;
+  }
+  const lastSegment = pathname.split('/').pop() ?? '';
+  if (/\.[a-z0-9]{1,10}$/i.test(lastSegment)) {
+    return true;
+  }
+  return false;
+}
+
+function assertSameOriginRequest(request: FastifyRequest): void {
+  const secFetchSite = request.headers['sec-fetch-site'];
+  if (
+    typeof secFetchSite === 'string' &&
+    secFetchSite !== 'same-origin' &&
+    secFetchSite !== 'none'
+  ) {
+    throw new AppError('Cross-site requests are not allowed', {
+      statusCode: 403,
+      code: 'cross_origin_request',
+    });
+  }
+
+  const host = request.headers.host;
+  const origin = request.headers.origin;
+  if (origin) {
+    let originHost: string;
+    try {
+      originHost = new URL(origin).host;
+    } catch {
+      throw new AppError('Invalid request origin', {
+        statusCode: 403,
+        code: 'invalid_origin',
+      });
+    }
+    if (!host || originHost !== host) {
+      throw new AppError('Cross-origin requests are not allowed', {
+        statusCode: 403,
+        code: 'cross_origin_request',
+      });
+    }
+    return;
+  }
+
+  const referer = request.headers.referer;
+  if (referer) {
+    let refererHost: string;
+    try {
+      refererHost = new URL(referer).host;
+    } catch {
+      throw new AppError('Invalid request referer', {
+        statusCode: 403,
+        code: 'invalid_origin',
+      });
+    }
+    if (!host || refererHost !== host) {
+      throw new AppError('Cross-origin requests are not allowed', {
+        statusCode: 403,
+        code: 'cross_origin_request',
+      });
+    }
+    return;
+  }
+
+  const isBrowserLike =
+    request.headers['sec-fetch-mode'] !== undefined ||
+    (typeof request.headers['user-agent'] === 'string' &&
+      request.headers['user-agent'].startsWith('Mozilla/'));
+  if (isBrowserLike && request.headers['x-requested-with'] !== 'XMLHttpRequest') {
+    throw new AppError('Missing same-origin verification header', {
+      statusCode: 403,
+      code: 'csrf_verification_failed',
+    });
+  }
+}
 
 export interface ServerManagerApplication {
   app: FastifyInstance;
@@ -77,10 +173,17 @@ export async function createApplication(): Promise<ServerManagerApplication> {
   const uptimeMonitor = new UptimeMonitor();
   const uptimeArchiver = new UptimeArchiver();
 
+  realtimeHub.setProjectResolver((projectId) =>
+    projectsService.get(projectId).catch(() => null),
+  );
+  realtimeHub.setSessionValidator((sessionId) => authService.isSessionActive(sessionId));
+
   const app = Fastify({
     loggerInstance: logger,
-    bodyLimit: 1024 * 1024,
-    connectionTimeout: 30_000,
+    bodyLimit: 256 * 1024,
+    connectionTimeout: 20_000,
+    keepAliveTimeout: 15_000,
+    maxRequestsPerSocket: 1_000,
     requestTimeout: 120_000,
     trustProxy: config.trustProxy,
     disableRequestLogging: true,
@@ -105,7 +208,51 @@ export async function createApplication(): Promise<ServerManagerApplication> {
   app.decorate('realtimeHub', realtimeHub);
   app.decorate('uptimeMonitor', uptimeMonitor);
   app.decorate('uptimeArchiver', uptimeArchiver);
-  app.decorate('shutdownDaemon', async () => undefined);
+
+  let initialized = false;
+  let shuttingDown = false;
+  let overviewTimer: NodeJS.Timeout | null = null;
+  let overviewInFlight = false;
+
+  const broadcastOverview = async () => {
+    if (overviewInFlight || !realtimeHub.hasClients()) return;
+    overviewInFlight = true;
+    try {
+      const overview = await overviewService.build();
+      realtimeHub.broadcastOverview(overview);
+    } catch (error) {
+      logger.debug({ err: error }, 'overview broadcast failed');
+    } finally {
+      overviewInFlight = false;
+    }
+  };
+
+  const shutdown = async (reason: string): Promise<void> => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    logger.info({ reason, shutdownMode: config.shutdownMode }, 'shutting down Server-manager');
+    if (overviewTimer) clearInterval(overviewTimer);
+    overviewTimer = null;
+    uptimeArchiver.stop();
+    uptimeMonitor.stop();
+    resourceMonitor.stop();
+    realtimeHub.stop();
+    authService.stopCleanup();
+    taskRegistry.reset();
+    try {
+      await processManager.shutdown(config.shutdownMode);
+    } catch (error) {
+      logger.error({ err: error }, 'error while shutting down managed processes');
+    }
+    await logManager.flushPending().catch(() => undefined);
+    await app.close().catch((error: unknown) => logger.warn({ err: error }, 'HTTP close failed'));
+    await closeDatabase().catch((error: unknown) =>
+      logger.warn({ err: error }, 'database close failed'),
+    );
+    logger.info('shutdown complete');
+  };
+
+  app.decorate('shutdownDaemon', shutdown);
 
   await app.register(cookie, { secret: config.sessionSecret });
   await app.register(helmet, {
@@ -123,16 +270,21 @@ export async function createApplication(): Promise<ServerManagerApplication> {
         formAction: ["'self'"],
       },
     },
-    hsts: false,
+    referrerPolicy: { policy: 'same-origin' },
+    hsts: config.isProduction && config.cookieSecure,
     crossOriginEmbedderPolicy: false,
   });
   await app.register(rateLimit, {
     global: true,
     max: 300,
+    cache: 10_000,
     timeWindow: '1 minute',
     allowList: (request) => {
-      const path = request.url.split('?')[0] ?? request.url;
-      return !path.startsWith('/api/');
+      const urlPath = request.url.split('?')[0] ?? request.url;
+      return (
+        (request.method === 'GET' || request.method === 'HEAD') &&
+        urlPath.startsWith('/assets/')
+      );
     },
     errorResponseBuilder: (_request, context) =>
       new AppError(`Too many requests. Retry after ${context.after}.`, {
@@ -141,39 +293,55 @@ export async function createApplication(): Promise<ServerManagerApplication> {
       }),
   });
   await app.register(websocket, {
-    options: { maxPayload: 128 * 1024 },
+    options: { maxPayload: 64 * 1024 },
   });
 
   app.addHook('onRequest', async (request, reply) => {
     request.user = null;
+    reply.header('X-Robots-Tag', 'noindex, nofollow, noarchive');
+    reply.header(
+      'Permissions-Policy',
+      'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+    );
     if (request.url.startsWith('/api/')) reply.header('Cache-Control', 'no-store');
     if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method)) {
-      const origin = request.headers.origin;
-      if (origin) {
-        let originHost: string;
-        try {
-          originHost = new URL(origin).host;
-        } catch {
-          throw new AppError('Invalid request origin', {
-            statusCode: 403,
-            code: 'invalid_origin',
-          });
-        }
-        if (originHost !== request.headers.host) {
-          throw new AppError('Cross-origin requests are not allowed', {
-            statusCode: 403,
-            code: 'cross_origin_request',
-          });
-        }
-      }
+      assertSameOriginRequest(request);
     }
   });
 
-  app.get('/', async (_request, reply) => {
-    if (!existsSync(path.join(config.webDist, 'index.html'))) {
-      return reply.type('text/plain').send('Server-manager API is running. Build the web app with `npm run build -w @server-manager/web`.');
+  app.get('/robots.txt', async (_request, reply) => {
+    return reply
+      .header('Cache-Control', 'public, max-age=86400')
+      .type('text/plain; charset=utf-8')
+      .send('User-agent: *\nDisallow: /\n');
+  });
+
+  let indexHtmlCache: { mtimeMs: number; content: Buffer } | null = null;
+  const readCachedIndexHtml = async (): Promise<Buffer | null> => {
+    const indexPath = path.join(config.webDist, 'index.html');
+    try {
+      const info = await stat(indexPath);
+      if (indexHtmlCache && indexHtmlCache.mtimeMs === info.mtimeMs) {
+        return indexHtmlCache.content;
+      }
+      const content = await readFile(indexPath);
+      indexHtmlCache = { mtimeMs: info.mtimeMs, content };
+      return content;
+    } catch {
+      return null;
     }
-    return reply.sendFile('index.html');
+  };
+
+  app.get('/', async (_request, reply) => {
+    const html = await readCachedIndexHtml();
+    if (!html) {
+      return reply
+        .type('text/plain')
+        .send(
+          'Server-manager API is running. Build the web app with `npm run build -w @server-manager/web`.',
+        );
+    }
+    return reply.type('text/html').header('Cache-Control', 'no-store').send(html);
   });
 
   await app.register(async (instance) => {
@@ -188,8 +356,14 @@ export async function createApplication(): Promise<ServerManagerApplication> {
     await registerFirewallRoutes(instance);
     await registerTunnelRoutes(instance);
     await registerGroupRoutes(instance);
+    instance.get('/api/tasks', { preHandler: requireAuth }, async () => {
+      return taskRegistry.snapshot();
+    });
   });
 
+  const pingRouteOptions = {
+    config: { rateLimit: { max: 60, timeWindow: '1 minute' } },
+  };
   const pingHandler = async (
     _request: unknown,
     reply: import('fastify').FastifyReply,
@@ -199,10 +373,19 @@ export async function createApplication(): Promise<ServerManagerApplication> {
       .type('text/plain; charset=utf-8')
       .send('OK');
   };
-  app.get('/api/ping', pingHandler);
-  app.get('/ping', pingHandler);
+  app.get('/api/ping', pingRouteOptions, pingHandler);
+  app.get('/ping', pingRouteOptions, pingHandler);
 
   app.get('/api/ws', { websocket: true }, async (socket, request) => {
+    const secFetchSite = request.headers['sec-fetch-site'];
+    if (
+      typeof secFetchSite === 'string' &&
+      secFetchSite !== 'same-origin' &&
+      secFetchSite !== 'none'
+    ) {
+      socket.close(1008, 'Cross-site WebSocket rejected');
+      return;
+    }
     const origin = request.headers.origin;
     if (origin) {
       try {
@@ -214,14 +397,30 @@ export async function createApplication(): Promise<ServerManagerApplication> {
         socket.close(1008, 'Invalid origin');
         return;
       }
+    } else if (request.headers.referer) {
+      try {
+        if (new URL(request.headers.referer).host !== request.headers.host) {
+          socket.close(1008, 'Cross-origin WebSocket rejected');
+          return;
+        }
+      } catch {
+        socket.close(1008, 'Invalid referer');
+        return;
+      }
     }
     const user = await authService.resolveRequest(request);
     if (!user) {
       socket.close(1008, 'Authentication required');
       return;
     }
-    realtimeHub.add(socket);
+    realtimeHub.add(socket, user.sessionId);
     realtimeHub.sendHello(socket, overviewService.daemonInfo());
+    realtimeHub.sendTasks(socket, taskRegistry.snapshot());
+    void overviewService
+      .build()
+      .then((overview) => realtimeHub.sendOverview(socket, overview))
+      .catch(() => undefined);
+
     let messageWindowStartedAt = Date.now();
     let messageCount = 0;
     socket.on('message', (raw: import('ws').RawData) => {
@@ -231,7 +430,7 @@ export async function createApplication(): Promise<ServerManagerApplication> {
         messageCount = 0;
       }
       messageCount += 1;
-      if (messageCount > 120) {
+      if (messageCount > 80) {
         socket.close(1008, 'WebSocket message rate limit exceeded');
         return;
       }
@@ -301,36 +500,34 @@ export async function createApplication(): Promise<ServerManagerApplication> {
     });
   });
 
-  app.setNotFoundHandler((request, reply) => {
+  app.setNotFoundHandler(async (request, reply) => {
     if (request.url.startsWith('/api/')) {
       return reply.code(404).send({
         error: { code: 'not_found', message: 'API route not found' },
       });
     }
-    const indexPath = path.join(config.webDist, 'index.html');
-    if (!existsSync(indexPath)) {
+    if (
+      (request.method !== 'GET' && request.method !== 'HEAD') ||
+      isScannerOrAssetMiss(request.url)
+    ) {
+      return reply.code(404).type('text/plain; charset=utf-8').send('Not Found');
+    }
+    const html = await readCachedIndexHtml();
+    if (!html) {
       return reply.code(404).type('text/plain').send('Server-manager web interface is not built.');
     }
-    return readFile(indexPath)
-      .then((html) => reply.type('text/html').header('Cache-Control', 'no-store').send(html))
-      .catch(() => reply.code(404).send());
+    return reply.type('text/html').header('Cache-Control', 'no-store').send(html);
   });
-
-  let initialized = false;
-  let shuttingDown = false;
-  let overviewTimer: NodeJS.Timeout | null = null;
-
-  const broadcastOverview = async () => {
-    try {
-      const overview = await overviewService.build();
-      realtimeHub.broadcastOverview(overview);
-    } catch (error) {
-      logger.debug({ err: error }, 'overview broadcast failed');
-    }
-  };
 
   const initialize = async (): Promise<void> => {
     if (initialized) return;
+    const staleDeployments = await failStaleDeployments().catch(() => 0);
+    if (staleDeployments > 0) {
+      logger.warn(
+        { count: staleDeployments },
+        'marked interrupted deployments as failed after daemon restart',
+      );
+    }
     const projects = await listProjectRows();
     await processManager.initialize(projects);
     resourceMonitor.start();
@@ -344,29 +541,6 @@ export async function createApplication(): Promise<ServerManagerApplication> {
     overviewTimer.unref();
     await broadcastOverview();
     initialized = true;
-  };
-
-  const shutdown = async (reason: string): Promise<void> => {
-    if (shuttingDown) return;
-    shuttingDown = true;
-    logger.info({ reason, shutdownMode: config.shutdownMode }, 'shutting down Server-manager');
-    if (overviewTimer) clearInterval(overviewTimer);
-    uptimeArchiver.stop();
-    uptimeMonitor.stop();
-    resourceMonitor.stop();
-    realtimeHub.stop();
-    authService.stopCleanup();
-    try {
-      await processManager.shutdown(config.shutdownMode);
-    } catch (error) {
-      logger.error({ err: error }, 'error while shutting down managed processes');
-    }
-    await logManager.flushPending().catch(() => undefined);
-    await app.close().catch((error: unknown) => logger.warn({ err: error }, 'HTTP close failed'));
-    await closeDatabase().catch((error: unknown) =>
-      logger.warn({ err: error }, 'database close failed'),
-    );
-    logger.info('shutdown complete');
   };
 
   return { app: app as unknown as FastifyInstance, initialize, shutdown };

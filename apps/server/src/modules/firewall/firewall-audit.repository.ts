@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { desc, eq } from 'drizzle-orm';
+import { desc, eq, sql } from 'drizzle-orm';
 import type { FirewallAuditEntryDto, FirewallSnapshotData } from '@server-manager/shared';
 import { db } from '../../db/client.js';
 import { firewallAuditLogs } from '../../db/schema.js';
@@ -28,7 +28,17 @@ export async function recordFirewallAudit(input: {
 
 export async function listFirewallAuditLogs(limit = 40): Promise<FirewallAuditEntryDto[]> {
   const rows = await db
-    .select()
+    .select({
+      id: firewallAuditLogs.id,
+      actor: firewallAuditLogs.actor,
+      action: firewallAuditLogs.action,
+      backend: firewallAuditLogs.backend,
+      summary: firewallAuditLogs.summary,
+      warnings: firewallAuditLogs.warnings,
+      hasSnapshot: sql<number>`${firewallAuditLogs.snapshotBefore} IS NOT NULL`,
+      restoredAt: firewallAuditLogs.restoredAt,
+      createdAt: firewallAuditLogs.createdAt,
+    })
     .from(firewallAuditLogs)
     .orderBy(desc(firewallAuditLogs.createdAt))
     .limit(limit);
@@ -48,7 +58,7 @@ export async function listFirewallAuditLogs(limit = 40): Promise<FirewallAuditEn
       backend: row.backend,
       summary: row.summary,
       warnings,
-      hasSnapshot: Boolean(row.snapshotBefore),
+      hasSnapshot: Boolean(row.hasSnapshot),
       restoredAt: row.restoredAt ? row.restoredAt.toISOString() : null,
       createdAt: row.createdAt.toISOString(),
     };

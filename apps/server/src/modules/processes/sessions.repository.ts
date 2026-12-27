@@ -1,4 +1,4 @@
-import { and, count, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import {
   processSessions,
@@ -37,16 +37,6 @@ export async function finishSession(
   await db.update(processSessions).set(input).where(eq(processSessions.id, id));
 }
 
-export async function getLatestSession(projectId: string): Promise<ProcessSessionRow | null> {
-  const [row] = await db
-    .select()
-    .from(processSessions)
-    .where(eq(processSessions.projectId, projectId))
-    .orderBy(desc(processSessions.startedAt))
-    .limit(1);
-  return row ?? null;
-}
-
 export async function getLatestSessionForRunner(
   projectId: string,
   runnerId: string,
@@ -78,15 +68,6 @@ export async function countSessionsByProjectRunner(): Promise<Map<string, number
   return map;
 }
 
-export async function getSessionById(id: string): Promise<ProcessSessionRow | null> {
-  const [row] = await db
-    .select()
-    .from(processSessions)
-    .where(eq(processSessions.id, id))
-    .limit(1);
-  return row ?? null;
-}
-
 export async function getActiveSessions(): Promise<ProcessSessionRow[]> {
   return db
     .select()
@@ -102,36 +83,4 @@ export async function listSessions(projectId: string, limit = 30): Promise<Proce
     .where(eq(processSessions.projectId, projectId))
     .orderBy(desc(processSessions.startedAt))
     .limit(limit);
-}
-
-export async function countSessionsSince(projectId: string, since: Date): Promise<number> {
-  const [row] = await db
-    .select({ value: sql<number>`count(*)` })
-    .from(processSessions)
-    .where(and(eq(processSessions.projectId, projectId), sql`${processSessions.startedAt} >= ${since}`));
-  return Number(row?.value ?? 0);
-}
-
-/** Total recorded launches per project, used to restore restart counts on boot. */
-export async function countSessionsByProject(): Promise<Map<string, number>> {
-  const rows = await db
-    .select({ projectId: processSessions.projectId, value: count() })
-    .from(processSessions)
-    .groupBy(processSessions.projectId);
-  return new Map(rows.map((row) => [row.projectId, Number(row.value)]));
-}
-
-export async function expireStaleSessions(): Promise<void> {
-  const active = await getActiveSessions();
-  for (const session of active) {
-    // ProcessManager performs the real liveness check; this is a safety net for
-    // sessions belonging to projects that no longer exist or were never adopted.
-    await db
-      .update(processSessions)
-      .set({
-        status: 'lost',
-        stoppedAt: new Date(),
-      })
-      .where(eq(processSessions.id, session.id));
-  }
 }

@@ -1,3 +1,4 @@
+import * as React from 'react';
 import {
   BrowserRouter,
   Navigate,
@@ -15,15 +16,40 @@ import { AppShell } from '@/components/layout/app-shell';
 import { AuthProvider, useAuth } from '@/hooks/use-auth';
 import { RealtimeProvider } from '@/hooks/use-realtime';
 import { LoginPage } from '@/pages/login-page';
-import { OverviewPage } from '@/pages/overview-page';
-import { ProjectsPage } from '@/pages/projects-page';
-import { ProjectDetailPage } from '@/pages/project-detail-page';
-import { SettingsPage } from '@/pages/settings-page';
-import { UptimePage } from '@/pages/uptime-page';
-import { SystemMonitorPage } from '@/pages/system-monitor-page';
-import { FirewallPage } from '@/pages/firewall-page';
-import { TunnelsPage } from '@/pages/tunnels-page';
 import { Button } from '@/components/ui/button';
+
+const OverviewPage = React.lazy(() =>
+  import('@/pages/overview-page').then((m) => ({ default: m.OverviewPage })),
+);
+const ProjectsPage = React.lazy(() =>
+  import('@/pages/projects-page').then((m) => ({ default: m.ProjectsPage })),
+);
+const ProjectDetailPage = React.lazy(() =>
+  import('@/pages/project-detail-page').then((m) => ({ default: m.ProjectDetailPage })),
+);
+const SettingsPage = React.lazy(() =>
+  import('@/pages/settings-page').then((m) => ({ default: m.SettingsPage })),
+);
+const UptimePage = React.lazy(() =>
+  import('@/pages/uptime-page').then((m) => ({ default: m.UptimePage })),
+);
+const SystemMonitorPage = React.lazy(() =>
+  import('@/pages/system-monitor-page').then((m) => ({ default: m.SystemMonitorPage })),
+);
+const FirewallPage = React.lazy(() =>
+  import('@/pages/firewall-page').then((m) => ({ default: m.FirewallPage })),
+);
+const TunnelsPage = React.lazy(() =>
+  import('@/pages/tunnels-page').then((m) => ({ default: m.TunnelsPage })),
+);
+
+function RouteFallback() {
+  return (
+    <div className="flex min-h-[240px] items-center justify-center">
+      <Loader2 className="h-4 w-4 animate-spin text-subtle" />
+    </div>
+  );
+}
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -95,31 +121,33 @@ export function App() {
       <BrowserRouter>
         <AuthProvider>
           <TooltipProvider delayDuration={250}>
-            <Routes>
-              <Route path="/login" element={<LoginPage />} />
-              <Route element={<ProtectedShell />}>
-                <Route element={<AppShell />}>
-                  <Route index element={<OverviewPage />} />
-                  <Route path="uptime" element={<UptimePage />} />
-                  <Route path="system" element={<SystemMonitorPage />} />
-                  <Route path="firewall" element={<FirewallPage />} />
-                  <Route path="tunnels" element={<TunnelsPage />} />
-                  <Route path="projects" element={<ProjectsPage />} />
-                  <Route path="projects/:id" element={<ProjectDetailPage />} />
-                  <Route
-                    path="deployments"
-                    element={<Navigate to="/projects?tab=deployments" replace />}
-                  />
-                  <Route
-                    path="logs"
-                    element={<Navigate to="/projects?tab=logs" replace />}
-                  />
-                  <Route path="settings" element={<SettingsPage />} />
-                  <Route path="*" element={<Navigate to="/" replace />} />
+            <React.Suspense fallback={<RouteFallback />}>
+              <Routes>
+                <Route path="/login" element={<LoginPage />} />
+                <Route element={<ProtectedShell />}>
+                  <Route element={<AppShell />}>
+                    <Route index element={<OverviewPage />} />
+                    <Route path="uptime" element={<UptimePage />} />
+                    <Route path="system" element={<SystemMonitorPage />} />
+                    <Route path="firewall" element={<FirewallPage />} />
+                    <Route path="tunnels" element={<TunnelsPage />} />
+                    <Route path="projects" element={<ProjectsPage />} />
+                    <Route path="projects/:id" element={<ProjectDetailPage />} />
+                    <Route
+                      path="deployments"
+                      element={<Navigate to="/projects?tab=deployments" replace />}
+                    />
+                    <Route
+                      path="logs"
+                      element={<Navigate to="/projects?tab=logs" replace />}
+                    />
+                    <Route path="settings" element={<SettingsPage />} />
+                    <Route path="*" element={<Navigate to="/" replace />} />
+                  </Route>
                 </Route>
-              </Route>
-              <Route path="*" element={<NotFoundPage />} />
-            </Routes>
+                <Route path="*" element={<NotFoundPage />} />
+              </Routes>
+            </React.Suspense>
             <Toaster
               theme="dark"
               position="bottom-right"

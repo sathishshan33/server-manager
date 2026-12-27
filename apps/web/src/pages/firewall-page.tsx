@@ -230,7 +230,7 @@ export function FirewallPage() {
   const [nftProto, setNftProto] = React.useState<'tcp' | 'udp'>('tcp');
   const [nftDport, setNftDport] = React.useState('');
   const [nftSrc, setNftSrc] = React.useState('');
-  const [nftComment, setNftComment] = React.useState('server-manager');
+  const nftComment = 'server-manager';
 
   // Confirmations
   const [confirmEnableOpen, setConfirmEnableOpen] = React.useState(false);
@@ -329,7 +329,9 @@ export function FirewallPage() {
   const dockerUserRules = React.useMemo(
     () =>
       allRules.filter(
-        (r) => r.backend in { iptables: 1, ip6tables: 1 } && r.chain === 'DOCKER-USER',
+        (r) =>
+          (r.backend === 'iptables' || r.backend === 'ip6tables') &&
+          r.chain === 'DOCKER-USER',
       ),
     [allRules],
   );
@@ -337,7 +339,7 @@ export function FirewallPage() {
     () =>
       allRules.filter(
         (r) =>
-          r.backend in { iptables: 1, ip6tables: 1 } &&
+          (r.backend === 'iptables' || r.backend === 'ip6tables') &&
           r.chain.startsWith('DOCKER') &&
           r.chain !== 'DOCKER-USER',
       ),

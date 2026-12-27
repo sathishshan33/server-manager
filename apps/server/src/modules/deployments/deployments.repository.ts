@@ -1,4 +1,4 @@
-import { desc, eq, sql } from 'drizzle-orm';
+import { desc, eq, inArray } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import { deployments, projects, type DeploymentRow } from '../../db/schema.js';
 import type { DeploymentStatus } from '@server-manager/shared';
@@ -65,12 +65,25 @@ export async function listRecentDeployments(limit = 8): Promise<
   return rows.map((row) => ({ ...row.deployment, projectName: row.projectName }));
 }
 
-export async function countActiveDeployments(projectId: string): Promise<number> {
-  const [row] = await db
-    .select({ value: sql<number>`count(*)` })
+export async function failStaleDeployments(): Promise<number> {
+  const stale = await db
+    .select({ id: deployments.id })
     .from(deployments)
+    .where(inArray(deployments.status, ['queued', 'running']));
+  if (stale.length === 0) return 0;
+  const now = new Date();
+  await db
+    .update(deployments)
+    .set({
+      status: 'failed',
+      error: 'Deployment interrupted by daemon restart',
+      completedAt: now,
+    })
     .where(
-      sql`${deployments.projectId} = ${projectId} AND ${deployments.status} IN ('queued','running')`,
+      inArray(
+        deployments.id,
+        stale.map((r) => r.id),
+      ),
     );
-  return Number(row?.value ?? 0);
+  return stale.length;
 }

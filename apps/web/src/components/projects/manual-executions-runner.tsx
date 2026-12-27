@@ -1,15 +1,41 @@
 import * as React from 'react';
 import { CheckCircle2, ChevronDown, ChevronUp, Loader2, Play, XCircle } from 'lucide-react';
-import type { ManualExecutionRunResult, ProjectDto } from '@server-manager/shared';
+import type { LogType, ManualExecutionRunResult, ProjectDto } from '@server-manager/shared';
 import { Button } from '@/components/ui/button';
 import { useRunManualExecution } from '@/hooks/use-project-actions';
+import { useActiveTasks } from '@/hooks/use-queries';
 import { cn } from '@/lib/utils';
+
+const LOG_BADGE_CLASSES: Record<LogType, string> = {
+  stdout: 'border-line-strong/80 bg-white/[0.03] text-muted',
+  stderr: 'border-danger/35 bg-danger/[0.12] text-danger',
+  system: 'border-info/35 bg-info/[0.10] text-info',
+};
 
 export function ManualExecutionsRunner({ project }: { project: ProjectDto }) {
   const runMutation = useRunManualExecution();
-  const [runningId, setRunningId] = React.useState<string | null>(null);
-  const [results, setResults] = React.useState<Record<string, ManualExecutionRunResult>>({});
+  const activeTasks = useActiveTasks();
+  const [localRunningId, setLocalRunningId] = React.useState<string | null>(null);
+  const [localResults, setLocalResults] = React.useState<
+    Record<string, ManualExecutionRunResult>
+  >({});
   const [expandedId, setExpandedId] = React.useState<string | null>(null);
+
+  const serverActive = React.useMemo(
+    () =>
+      activeTasks.data?.manualExecutions.find((task) => task.projectId === project.id) ?? null,
+    [activeTasks.data?.manualExecutions, project.id],
+  );
+  const serverResults = activeTasks.data?.recentManualResults[project.id];
+
+  const runningId = serverActive?.executionId ?? localRunningId;
+
+  // Automatically expand an execution that is actively running on the server after refresh
+  React.useEffect(() => {
+    if (serverActive?.executionId) {
+      setExpandedId((current) => current ?? serverActive.executionId);
+    }
+  }, [serverActive?.executionId]);
 
   const manualExecutions = project.manualExecutions ?? [];
   if (manualExecutions.length === 0) {
@@ -21,18 +47,20 @@ export function ManualExecutionsRunner({ project }: { project: ProjectDto }) {
   }
 
   const handleRun = async (executionId: string) => {
-    setRunningId(executionId);
+    if (runningId !== null) return;
+    setLocalRunningId(executionId);
+    setExpandedId(executionId);
     try {
       const result = await runMutation.mutateAsync({
         projectId: project.id,
         executionId,
       });
-      setResults((current) => ({ ...current, [executionId]: result }));
+      setLocalResults((current) => ({ ...current, [executionId]: result }));
       setExpandedId(executionId);
     } catch {
       // Error toast is handled by the mutation hook.
     } finally {
-      setRunningId((current) => (current === executionId ? null : current));
+      setLocalRunningId((current) => (current === executionId ? null : current));
     }
   };
 
@@ -40,9 +68,14 @@ export function ManualExecutionsRunner({ project }: { project: ProjectDto }) {
     <div className="space-y-1.5">
       {manualExecutions.map((execution, index) => {
         const isRunning = runningId === execution.id;
-        const result = results[execution.id];
+        const liveLogs =
+          serverActive?.executionId === execution.id ? serverActive.logs : null;
+        const result = localResults[execution.id] ?? serverResults?.[execution.id];
         const isExpanded = expandedId === execution.id;
-        const hasOutput = Boolean(result && (result.output.trim() || result.error));
+        const hasOutput = Boolean(
+          (isRunning && liveLogs && liveLogs.length > 0) ||
+            (result && ((result.logs && result.logs.length > 0) || result.output.trim() || result.error)),
+        );
 
         return (
           <div
@@ -58,7 +91,12 @@ export function ManualExecutionsRunner({ project }: { project: ProjectDto }) {
                   <span className="truncate text-[10.5px] font-medium text-muted">
                     {execution.label}
                   </span>
-                  {result ? (
+                  {isRunning ? (
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded border border-warning/30 bg-warning/10 px-1 font-mono text-[8.5px] text-warning">
+                      <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                      running
+                    </span>
+                  ) : result ? (
                     result.status === 'success' ? (
                       <span className="inline-flex shrink-0 items-center gap-1 rounded border border-success/30 bg-success/10 px-1 font-mono text-[8.5px] text-success">
                         <CheckCircle2 className="h-2.5 w-2.5" />
@@ -122,7 +160,54 @@ export function ManualExecutionsRunner({ project }: { project: ProjectDto }) {
               </div>
             </div>
 
-            {result && isExpanded ? (
+            {isExpanded && isRunning ? (
+              <div className="mt-2 rounded border border-warning/25 bg-black/50 px-2.5 py-2 font-mono text-[10px]">
+                <div className="mb-1 flex items-center justify-between text-[9px] text-warning">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                    Execution in progress…
+                  </span>
+                  {serverActive?.startedAt ? (
+                    <span className="text-subtle">
+                      started {new Date(serverActive.startedAt).toLocaleTimeString()}
+                    </span>
+                  ) : null}
+                </div>
+                {liveLogs && liveLogs.length > 0 ? (
+                  <div className="max-h-48 space-y-0.5 overflow-auto">
+                    {liveLogs.map((line, lineIdx) => (
+                      <div
+                        key={`${line.timestamp}-${lineIdx}`}
+                        className="flex items-baseline gap-2 leading-relaxed"
+                      >
+                        <span
+                          className={cn(
+                            'inline-flex w-[44px] shrink-0 items-center justify-center rounded-[3px] border px-1 py-0 text-[8px] uppercase leading-[14px]',
+                            LOG_BADGE_CLASSES[line.type],
+                          )}
+                        >
+                          {line.type}
+                        </span>
+                        <span
+                          className={cn(
+                            'whitespace-pre-wrap break-all',
+                            line.type === 'stderr'
+                              ? 'text-danger/90'
+                              : line.type === 'system'
+                                ? 'text-info/85'
+                                : 'text-muted',
+                          )}
+                        >
+                          {line.message}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-subtle">Waiting for command output…</div>
+                )}
+              </div>
+            ) : result && isExpanded ? (
               <div
                 className={cn(
                   'mt-2 rounded border px-2.5 py-2 font-mono text-[10px]',
@@ -142,7 +227,37 @@ export function ManualExecutionsRunner({ project }: { project: ProjectDto }) {
                 {result.error ? (
                   <div className="mb-1 text-danger">{result.error}</div>
                 ) : null}
-                {result.output.trim() ? (
+                {result.logs && result.logs.length > 0 ? (
+                  <div className="max-h-48 space-y-0.5 overflow-auto">
+                    {result.logs.map((line, lineIdx) => (
+                      <div
+                        key={`${line.timestamp}-${lineIdx}`}
+                        className="flex items-baseline gap-2 leading-relaxed"
+                      >
+                        <span
+                          className={cn(
+                            'inline-flex w-[44px] shrink-0 items-center justify-center rounded-[3px] border px-1 py-0 text-[8px] uppercase leading-[14px]',
+                            LOG_BADGE_CLASSES[line.type],
+                          )}
+                        >
+                          {line.type}
+                        </span>
+                        <span
+                          className={cn(
+                            'whitespace-pre-wrap break-all',
+                            line.type === 'stderr'
+                              ? 'text-danger/90'
+                              : line.type === 'system'
+                                ? 'text-info/85'
+                                : 'text-muted',
+                          )}
+                        >
+                          {line.message}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : result.output.trim() ? (
                   <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all leading-relaxed text-muted">
                     {result.output}
                   </pre>

@@ -292,6 +292,24 @@ export class ProcessManager {
     this.emitRuntime(project.id);
   }
 
+  removeProject(projectId: string): void {
+    const projectMap = this.runtimes.get(projectId);
+    if (projectMap) {
+      for (const runnerId of projectMap.keys()) {
+        const key = runnerKey(projectId, runnerId);
+        const restartTimer = this.restartTimers.get(key);
+        if (restartTimer) {
+          clearTimeout(restartTimer);
+          this.restartTimers.delete(key);
+        }
+        this.clearStableTimer(key);
+      }
+    }
+    this.runtimes.delete(projectId);
+    this.projects.delete(projectId);
+    this.diskUsage.delete(projectId);
+  }
+
   getManagedRootPids(): Array<{ projectId: string; runnerId: string; pid: number }> {
     const result: Array<{ projectId: string; runnerId: string; pid: number }> = [];
     for (const projectMap of this.runtimes.values()) {
@@ -984,10 +1002,14 @@ export class ProcessManager {
     runtime.autoRestartScheduled = false;
 
     if (!runtime.pid || !isPidAlive(runtime.pid)) {
+      const deadSessionId = runtime.sessionId;
       runtime.status = 'stopped';
       runtime.autoRestartScheduled = false;
-      if (runtime.sessionId && !runtime.sessionFinalized) {
-        await finishSession(runtime.sessionId, {
+      if (deadSessionId) {
+        await this.logs.stopTailing(deadSessionId);
+      }
+      if (deadSessionId && !runtime.sessionFinalized) {
+        await finishSession(deadSessionId, {
           status: 'stopped',
           stoppedAt: new Date(),
           exitCode: runtime.lastExitCode,
@@ -1084,8 +1106,12 @@ export class ProcessManager {
       }
     }
 
-    if (runtime.sessionId && !runtime.sessionFinalized) {
-      await finishSession(runtime.sessionId, {
+    const activeSessionId = runtime.sessionId;
+    if (activeSessionId) {
+      await this.logs.stopTailing(activeSessionId);
+    }
+    if (activeSessionId && !runtime.sessionFinalized) {
+      await finishSession(activeSessionId, {
         status: 'stopped',
         stoppedAt: new Date(),
         exitCode: runtime.lastExitCode,
@@ -1342,6 +1368,7 @@ export class ProcessManager {
     runtime.sessionFinalized = true;
     this.emitRuntime(runtime.projectId);
     if (sessionId) {
+      await this.logs.stopTailing(sessionId);
       await finishSession(sessionId, {
         status: 'lost',
         stoppedAt: new Date(),
@@ -1374,6 +1401,8 @@ export class ProcessManager {
     if (this.adoptionTimer) clearInterval(this.adoptionTimer);
     for (const timer of this.restartTimers.values()) clearTimeout(timer);
     this.restartTimers.clear();
+    for (const timer of this.stableTimers.values()) clearTimeout(timer);
+    this.stableTimers.clear();
 
     if (mode === 'preserve') {
       logger.info(

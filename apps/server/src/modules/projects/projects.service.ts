@@ -1,6 +1,7 @@
 import { lstat, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type {
+  LogType,
   ManualExecutionRunResult,
   ProjectCreateInput,
   ProjectDto,
@@ -32,6 +33,7 @@ import {
   validateProjectDirectory,
 } from '../../lib/paths.js';
 import { runProcess } from '../../lib/supervisor.js';
+import { taskRegistry } from '../../lib/task-registry.js';
 import type { ProjectRow } from '../../db/schema.js';
 import { validateRepositoryUrl } from '../git/git-manager.js';
 import { LogManager, cleanLogLine } from '../logs/log-manager.js';
@@ -76,6 +78,11 @@ const RESTART_POLICIES: RestartPolicy[] = ['always', 'on-failure', 'never'];
 const SOURCE_TYPES: ProjectSourceType[] = ['git', 'local'];
 
 export class ProjectsService {
+  private envMaskCache = new Map<
+    string,
+    { raw: string; masked: Record<string, string> }
+  >();
+
   constructor(
     private readonly processes: ProcessManager,
     private readonly logs: LogManager,
@@ -292,28 +299,52 @@ export class ProjectsService {
   }
 
   async start(id: string, runnerIds?: string[]): Promise<ProjectStartResult> {
-    const { results } = await this.processes.start(id, runnerIds);
-    const project = await this.get(id);
-    return { project, results };
+    await this.getRow(id);
+    taskRegistry.beginProjectAction(id, 'start', runnerIds);
+    try {
+      const { results } = await this.processes.start(id, runnerIds);
+      const project = await this.get(id);
+      return { project, results };
+    } finally {
+      taskRegistry.endProjectAction(id);
+    }
   }
 
   async stop(id: string, runnerIds?: string[]): Promise<ProjectDto> {
-    await this.processes.stop(id, runnerIds ? { runnerIds } : undefined);
-    return this.get(id);
+    await this.getRow(id);
+    taskRegistry.beginProjectAction(id, 'stop', runnerIds);
+    try {
+      await this.processes.stop(id, runnerIds ? { runnerIds } : undefined);
+      return await this.get(id);
+    } finally {
+      taskRegistry.endProjectAction(id);
+    }
   }
 
   async restart(id: string, runnerIds?: string[]): Promise<{
     project: ProjectDto;
     results: ProjectRunnerActionItemResult[];
   }> {
-    const { results } = await this.processes.restart(id, runnerIds);
-    const project = await this.get(id);
-    return { project, results };
+    await this.getRow(id);
+    taskRegistry.beginProjectAction(id, 'restart', runnerIds);
+    try {
+      const { results } = await this.processes.restart(id, runnerIds);
+      const project = await this.get(id);
+      return { project, results };
+    } finally {
+      taskRegistry.endProjectAction(id);
+    }
   }
 
   async deleteProcess(id: string, runnerIds?: string[]): Promise<ProjectDto> {
-    await this.processes.killProcess(id, runnerIds);
-    return this.get(id);
+    await this.getRow(id);
+    taskRegistry.beginProjectAction(id, 'deleteProcess', runnerIds);
+    try {
+      await this.processes.killProcess(id, runnerIds);
+      return await this.get(id);
+    } finally {
+      taskRegistry.endProjectAction(id);
+    }
   }
 
   async runManualExecution(
@@ -346,31 +377,72 @@ export class ProjectsService {
       SERVER_MANAGER_PROJECT_ID: project.id,
     });
 
+    taskRegistry.beginManualExecution({
+      projectId: project.id,
+      executionId: execution.id,
+      label: execution.label,
+      command: execution.command,
+      workingDirectory: execution.workingDirectory,
+    });
+
     const startedAt = new Date();
     const outputChunks: string[] = [];
+    const typedLogs: Array<{ type: LogType; message: string; timestamp: string }> = [];
     let outputBytes = 0;
     const maxOutputBytes = 256 * 1024;
     let truncated = false;
+    const lineBuffers: Record<'stdout' | 'stderr', string> = { stdout: '', stderr: '' };
 
-    const appendOutput = (chunk: string) => {
-      const cleaned = cleanLogLine(chunk, secrets);
-      if (!cleaned) return;
-      if (outputBytes < maxOutputBytes) {
-        outputChunks.push(cleaned);
-        outputBytes += cleaned.length;
-      } else if (!truncated) {
-        truncated = true;
-        outputChunks.push('\n[output truncated at 256 KiB]');
+    const recordLine = (type: LogType, rawLine: string) => {
+      const cleaned = cleanLogLine(rawLine, secrets);
+      if (!cleaned || cleaned.trim().length === 0) return;
+      const timestamp = new Date().toISOString();
+      if (typedLogs.length < 1_000) {
+        typedLogs.push({ type, message: cleaned, timestamp });
+      }
+      taskRegistry.appendManualExecutionLog(project.id, {
+        type,
+        message: cleaned,
+        timestamp,
+      });
+      if (type === 'stdout' || type === 'stderr') {
+        this.logs.recordOutput(project.id, type, cleaned, {
+          id: null,
+          label: `manual:${execution.label}`,
+        });
+        if (outputBytes < maxOutputBytes) {
+          const lineWithNewline = `${cleaned}\n`;
+          outputChunks.push(lineWithNewline);
+          outputBytes += lineWithNewline.length;
+        } else if (!truncated) {
+          truncated = true;
+          outputChunks.push('[output truncated at 256 KiB]\n');
+        }
       }
     };
 
-    await this.logs.recordSystem(
-      project.id,
-      null,
-      `Running manual execution "${execution.label}": ${execution.command}${
-        execution.workingDirectory ? ` (in ${execution.workingDirectory})` : ''
-      }`,
-    );
+    const pushStream = (stream: 'stdout' | 'stderr', chunk: string) => {
+      const parts = (lineBuffers[stream] + chunk).split('\n');
+      lineBuffers[stream] = parts.pop() ?? '';
+      for (const line of parts) {
+        recordLine(stream, line);
+      }
+    };
+
+    const flushStreams = () => {
+      for (const stream of ['stdout', 'stderr'] as const) {
+        if (lineBuffers[stream].trim()) {
+          recordLine(stream, lineBuffers[stream]);
+        }
+        lineBuffers[stream] = '';
+      }
+    };
+
+    const startMsg = `Running manual execution "${execution.label}": ${execution.command}${
+      execution.workingDirectory ? ` (in ${execution.workingDirectory})` : ''
+    }`;
+    recordLine('system', startMsg);
+    await this.logs.recordSystem(project.id, null, startMsg);
 
     try {
       const result = await runProcess(parsed.file, parsed.args, {
@@ -379,29 +451,26 @@ export class ProjectsService {
         timeoutMs: config.commandTimeoutMs,
         maxOutputBytes: 2 * 1024 * 1024,
         allowFailure: true,
-        onStdout: appendOutput,
-        onStderr: appendOutput,
+        onStdout: (chunk) => pushStream('stdout', chunk),
+        onStderr: (chunk) => pushStream('stderr', chunk),
       });
+      flushStreams();
       const completedAt = new Date();
       const durationMs = completedAt.getTime() - startedAt.getTime();
       const succeeded = result.code === 0 && !result.signal;
       if (succeeded) {
-        await this.logs.recordSystem(
-          project.id,
-          null,
-          `Manual execution "${execution.label}" finished successfully in ${(durationMs / 1000).toFixed(1)}s.`,
-        );
+        const doneMsg = `Manual execution "${execution.label}" finished successfully in ${(durationMs / 1000).toFixed(1)}s.`;
+        recordLine('system', doneMsg);
+        await this.logs.recordSystem(project.id, null, doneMsg);
       } else {
         const reason = result.signal
           ? `terminated by ${result.signal}`
           : `exited with code ${result.code ?? 'unknown'}`;
-        await this.logs.recordSystem(
-          project.id,
-          null,
-          `Manual execution "${execution.label}" failed after ${(durationMs / 1000).toFixed(1)}s (${reason}).`,
-        );
+        const failMsg = `Manual execution "${execution.label}" failed after ${(durationMs / 1000).toFixed(1)}s (${reason}).`;
+        recordLine('stderr', failMsg);
+        await this.logs.recordSystem(project.id, null, failMsg);
       }
-      return {
+      const runResult: ManualExecutionRunResult = {
         executionId: execution.id,
         label: execution.label,
         command: execution.command,
@@ -409,7 +478,8 @@ export class ProjectsService {
         status: succeeded ? 'success' : 'failed',
         exitCode: result.code,
         durationMs,
-        output: outputChunks.join(''),
+        output: outputChunks.join('').trimEnd(),
+        logs: typedLogs,
         error: succeeded
           ? null
           : result.signal
@@ -418,16 +488,17 @@ export class ProjectsService {
         startedAt: startedAt.toISOString(),
         completedAt: completedAt.toISOString(),
       };
+      taskRegistry.finishManualExecution(project.id, runResult);
+      return runResult;
     } catch (error) {
+      flushStreams();
       const completedAt = new Date();
       const durationMs = completedAt.getTime() - startedAt.getTime();
       const message = cleanLogLine(errorMessage(error), secrets);
-      await this.logs.recordSystem(
-        project.id,
-        null,
-        `Manual execution "${execution.label}" failed after ${(durationMs / 1000).toFixed(1)}s: ${message}`,
-      );
-      return {
+      const failMsg = `Manual execution "${execution.label}" failed after ${(durationMs / 1000).toFixed(1)}s: ${message}`;
+      recordLine('stderr', failMsg);
+      await this.logs.recordSystem(project.id, null, failMsg);
+      const runResult: ManualExecutionRunResult = {
         executionId: execution.id,
         label: execution.label,
         command: execution.command,
@@ -435,11 +506,14 @@ export class ProjectsService {
         status: 'failed',
         exitCode: null,
         durationMs,
-        output: outputChunks.join(''),
+        output: outputChunks.join('').trimEnd(),
+        logs: typedLogs,
         error: message,
         startedAt: startedAt.toISOString(),
         completedAt: completedAt.toISOString(),
       };
+      taskRegistry.finishManualExecution(project.id, runResult);
+      return runResult;
     }
   }
 
@@ -447,45 +521,62 @@ export class ProjectsService {
     id: string,
     options: { deleteDirectory: boolean; confirmName?: string },
   ): Promise<void> {
-    await actionQueue.run(async () => {
-      const project = await this.getRow(id);
-      if (options.deleteDirectory && options.confirmName !== project.name) {
-        throw new ValidationError(
-          'To delete the installation directory, type the exact project name as confirmation.',
-        );
-      }
-
-      await this.processes.stop(id).catch(async (error: unknown) => {
-        const runtime = this.processes.getRuntime(id);
-        if (runtime.status === 'running' || runtime.status === 'starting') throw error;
-        logger.warn({ err: error, projectId: id }, 'process already stopped during project deletion');
-      });
-      await setDesiredState(id, 'stopped');
-
-      if (options.deleteDirectory) {
-        const directory =
-          project.sourceType === 'local'
-            ? await validateLocalProjectDirectory(project.installDirectory)
-            : await validateProjectDirectory(project.installDirectory);
-        if (project.sourceType === 'local') await assertSafeLocalDeletion(directory);
-        const info = await lstat(directory).catch(() => null);
-        if (info) {
-          if (info.isSymbolicLink()) {
-            throw new AppError('Refusing to recursively delete a symlinked installation directory', {
-              statusCode: 409,
-              code: 'directory_is_symlink',
-            });
-          }
-          await rm(directory, { recursive: true, force: false });
-          logger.warn({ projectId: id, directory }, 'deleted project installation directory');
+    const existing = await this.getRow(id);
+    if (options.deleteDirectory && options.confirmName !== existing.name) {
+      throw new ValidationError(
+        'To delete the installation directory, type the exact project name as confirmation.',
+      );
+    }
+    taskRegistry.beginProjectAction(id, 'deleteProject');
+    try {
+      await actionQueue.run(async () => {
+        const project = await this.getRow(id);
+        if (options.deleteDirectory && options.confirmName !== project.name) {
+          throw new ValidationError(
+            'To delete the installation directory, type the exact project name as confirmation.',
+          );
         }
-      }
 
-      await deleteProjectRow(id);
-      await this.logs.removeProjectLogs(id);
-      this.logs.removeProject(id);
-      logger.info({ projectId: id, name: project.name }, 'project removed');
-    });
+        await this.processes.stop(id).catch(async (error: unknown) => {
+          const runtime = this.processes.getRuntime(id);
+          if (runtime.status === 'running' || runtime.status === 'starting') throw error;
+          logger.warn({ err: error, projectId: id }, 'process already stopped during project deletion');
+        });
+        await setDesiredState(id, 'stopped');
+
+        if (options.deleteDirectory) {
+          const directory =
+            project.sourceType === 'local'
+              ? await validateLocalProjectDirectory(project.installDirectory)
+              : await validateProjectDirectory(project.installDirectory);
+          if (project.sourceType === 'local') await assertSafeLocalDeletion(directory);
+          const info = await lstat(directory).catch(() => null);
+          if (info) {
+            if (info.isSymbolicLink()) {
+              throw new AppError(
+                'Refusing to recursively delete a symlinked installation directory',
+                {
+                  statusCode: 409,
+                  code: 'directory_is_symlink',
+                },
+              );
+            }
+            await rm(directory, { recursive: true, force: false });
+            logger.warn({ projectId: id, directory }, 'deleted project installation directory');
+          }
+        }
+
+        await deleteProjectRow(id);
+        this.processes.removeProject(id);
+        this.envMaskCache.delete(id);
+        taskRegistry.removeProject(id);
+        await this.logs.removeProjectLogs(id);
+        this.logs.removeProject(id);
+        logger.info({ projectId: id, name: project.name }, 'project removed');
+      });
+    } finally {
+      taskRegistry.endProjectAction(id);
+    }
   }
 
   toDto(row: ProjectRow): ProjectDto {
@@ -563,9 +654,15 @@ export class ProjectsService {
   }
 
   private maskedEnvironment(row: ProjectRow): Record<string, string> {
-    return Object.fromEntries(
+    const cached = this.envMaskCache.get(row.id);
+    if (cached && cached.raw === row.environmentVariables) {
+      return cached.masked;
+    }
+    const masked = Object.fromEntries(
       Object.keys(this.safeEnvironment(row)).map((key) => [key, '••••••••']),
     );
+    this.envMaskCache.set(row.id, { raw: row.environmentVariables, masked });
+    return masked;
   }
 }
 

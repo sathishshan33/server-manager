@@ -7,6 +7,7 @@ import type {
 } from '@server-manager/shared';
 import { newId } from '../../lib/crypto.js';
 import { AppError, ConflictError, NotFoundError, ValidationError } from '../../lib/errors.js';
+import { taskRegistry } from '../../lib/task-registry.js';
 import { listProjectRows } from '../projects/projects.repository.js';
 import type { ProjectsService } from '../projects/projects.service.js';
 import {
@@ -170,51 +171,67 @@ export class GroupsService {
     }
 
     const results: ProjectGroupActionItemResult[] = [];
-    // Execute sequentially in the exact arranged order of the group
-    for (const projectId of group.projectIds) {
-      let projectName = projectId;
-      try {
-        const current = await this.projectsService.get(projectId);
-        projectName = current.name;
-        const selectedRunnerIds = runnerSelections?.[projectId];
-        let updated: ProjectDto;
-        let failedRunners: string[] = [];
+    taskRegistry.beginGroupAction({
+      groupId: group.id,
+      groupName: group.name,
+      action,
+      totalCount: group.projectIds.length,
+    });
 
-        if (action === 'start') {
-          const outcome = await this.projectsService.start(projectId, selectedRunnerIds);
-          updated = outcome.project;
-          failedRunners = outcome.results
-            .filter((r) => r.status === 'error')
-            .map((r) => `${r.label}: ${r.error ?? 'failed'}`);
-        } else if (action === 'stop') {
-          updated = await this.projectsService.stop(projectId, selectedRunnerIds);
-        } else {
-          const outcome = await this.projectsService.restart(projectId, selectedRunnerIds);
-          updated = outcome.project;
-          failedRunners = outcome.results
-            .filter((r) => r.status === 'error')
-            .map((r) => `${r.label}: ${r.error ?? 'failed'}`);
-        }
+    try {
+      // Execute sequentially in the exact arranged order of the group
+      for (const [index, projectId] of group.projectIds.entries()) {
+        let projectName = projectId;
+        try {
+          const current = await this.projectsService.get(projectId);
+          projectName = current.name;
+          taskRegistry.updateGroupAction(group.id, {
+            completedCount: index,
+            currentProjectId: projectId,
+            currentProjectName: projectName,
+          });
+          const selectedRunnerIds = runnerSelections?.[projectId];
+          let updated: ProjectDto;
+          let failedRunners: string[] = [];
 
-        onProjectUpdate?.(updated);
-        if (failedRunners.length > 0) {
+          if (action === 'start') {
+            const outcome = await this.projectsService.start(projectId, selectedRunnerIds);
+            updated = outcome.project;
+            failedRunners = outcome.results
+              .filter((r) => r.status === 'error')
+              .map((r) => `${r.label}: ${r.error ?? 'failed'}`);
+          } else if (action === 'stop') {
+            updated = await this.projectsService.stop(projectId, selectedRunnerIds);
+          } else {
+            const outcome = await this.projectsService.restart(projectId, selectedRunnerIds);
+            updated = outcome.project;
+            failedRunners = outcome.results
+              .filter((r) => r.status === 'error')
+              .map((r) => `${r.label}: ${r.error ?? 'failed'}`);
+          }
+
+          onProjectUpdate?.(updated);
+          if (failedRunners.length > 0) {
+            results.push({
+              projectId,
+              projectName: updated.name,
+              status: 'error',
+              error: failedRunners.join('; '),
+            });
+          } else {
+            results.push({ projectId, projectName: updated.name, status: 'ok' });
+          }
+        } catch (err) {
           results.push({
             projectId,
-            projectName: updated.name,
+            projectName,
             status: 'error',
-            error: failedRunners.join('; '),
+            error: err instanceof Error ? err.message : String(err),
           });
-        } else {
-          results.push({ projectId, projectName: updated.name, status: 'ok' });
         }
-      } catch (err) {
-        results.push({
-          projectId,
-          projectName,
-          status: 'error',
-          error: err instanceof Error ? err.message : String(err),
-        });
       }
+    } finally {
+      taskRegistry.endGroupAction(group.id);
     }
 
     return {

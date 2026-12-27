@@ -1,5 +1,10 @@
 import { EventEmitter } from 'node:events';
-import type { DeploymentDto, DeploymentStatus, LogEntry, ProjectRuntime } from '@server-manager/shared';
+import type {
+  ActiveTasksSnapshot,
+  DeploymentDto,
+  LogEntry,
+  ProjectRuntime,
+} from '@server-manager/shared';
 
 export interface DeploymentLogEvent {
   projectId: string;
@@ -19,10 +24,10 @@ interface ServerManagerEvents {
   log: [entry: LogEntry];
   deploymentLog: [event: DeploymentLogEvent];
   deploymentChanged: [deployment: DeploymentDto];
-  deploymentStatus: [deploymentId: string, status: DeploymentStatus];
   notification: [event: NotificationEvent];
   projectChanged: [projectId: string];
   projectRemoved: [projectId: string];
+  tasksChanged: [snapshot: ActiveTasksSnapshot];
 }
 
 type Handler<K extends keyof ServerManagerEvents> = (...args: ServerManagerEvents[K]) => void;

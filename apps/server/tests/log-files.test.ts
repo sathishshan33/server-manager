@@ -100,4 +100,55 @@ describe('file-based project logs', () => {
       nextCursor: null,
     });
   });
+
+  it('preserves causal sequence ids and identical lines within the same millisecond', async () => {
+    const projectId = uniqueProjectId();
+    const ts = new Date('2026-01-01T00:00:05.000Z');
+    await appendLogEvents([
+      {
+        id: 101,
+        projectId,
+        sessionId: null,
+        sessionUuid: null,
+        type: 'system',
+        message: 'Starting runner',
+        timestamp: ts,
+      },
+      {
+        id: 102,
+        projectId,
+        sessionId: 's1',
+        sessionUuid: 'u1',
+        type: 'stdout',
+        message: '}',
+        timestamp: ts,
+      },
+      {
+        id: 103,
+        projectId,
+        sessionId: 's1',
+        sessionUuid: 'u1',
+        type: 'stdout',
+        message: '}',
+        timestamp: ts,
+      },
+      {
+        id: 104,
+        projectId,
+        sessionId: 's1',
+        sessionUuid: 'u1',
+        type: 'stderr',
+        message: 'warn: deprecated option',
+        timestamp: ts,
+      },
+    ]);
+
+    const page = await queryProjectLogs(projectId, { limit: 10 });
+    expect(page.logs.map((e) => ({ id: e.id, type: e.type, message: e.message }))).toEqual([
+      { id: 101, type: 'system', message: 'Starting runner' },
+      { id: 102, type: 'stdout', message: '}' },
+      { id: 103, type: 'stdout', message: '}' },
+      { id: 104, type: 'stderr', message: 'warn: deprecated option' },
+    ]);
+  });
 });

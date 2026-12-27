@@ -154,6 +154,9 @@ function toDiscoveryResponse(discovery: FirewallDiscoveryResponse['ufw'] extends
 
 export async function registerFirewallRoutes(app: FastifyInstance): Promise<void> {
   const twoFactor = new FirewallTwoFactorService();
+  app.authService.onSessionRevoked((sessionId) => {
+    twoFactor.revokeSession(sessionId);
+  });
 
   const requireFirewall2FA = async (request: FastifyRequest): Promise<void> => {
     await requireAuth(request);

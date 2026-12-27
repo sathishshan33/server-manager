@@ -4,6 +4,7 @@ import { db } from '../../db/client.js';
 import { uptimeChecks, uptimeChecksArchive } from '../../db/schema.js';
 import { AppError } from '../../lib/errors.js';
 import { logger } from '../../lib/logger.js';
+import { taskRegistry } from '../../lib/task-registry.js';
 import { cleanupDatabaseBackups } from '../settings/database-backup.js';
 
 export const UPTIME_RETENTION_DAYS = 365;
@@ -79,11 +80,13 @@ export class UptimeArchiver {
   private async run(reason: string): Promise<void> {
     if (this.running) return;
     this.running = true;
+    taskRegistry.setSystemTask('maintenanceRunning', true);
     try {
       await this.archiveChecks(reason);
       if (reason === 'midnight') await this.cleanupBackups(reason);
     } finally {
       this.running = false;
+      taskRegistry.setSystemTask('maintenanceRunning', false);
     }
   }
 
@@ -96,12 +99,14 @@ export class UptimeArchiver {
       });
     }
     this.running = true;
+    taskRegistry.setSystemTask('maintenanceRunning', true);
     try {
       const archived = await this.archiveChecks('manual');
       const deleted = await this.cleanupBackups('manual');
       return { archived, deleted };
     } finally {
       this.running = false;
+      taskRegistry.setSystemTask('maintenanceRunning', false);
     }
   }
 

@@ -98,13 +98,3 @@ export async function saveDeploymentMetadata(
     .set({ ...metadata, updatedAt: new Date() })
     .where(eq(projects.id, id));
 }
-
-export async function saveGitMetadata(
-  id: string,
-  metadata: { lastCommitHash: string | null; lastCommitMessage: string | null },
-): Promise<void> {
-  await db
-    .update(projects)
-    .set({ ...metadata, updatedAt: new Date() })
-    .where(eq(projects.id, id));
-}
