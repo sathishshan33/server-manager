@@ -10,6 +10,7 @@ export type ProcessStatus = 'starting' | 'running' | 'stopping' | 'stopped' | 'c
 export async function insertSession(row: {
   id: string;
   projectId: string;
+  runnerId?: string | null;
   pid: number;
   processStartTime: string;
   command: string;
@@ -44,6 +45,37 @@ export async function getLatestSession(projectId: string): Promise<ProcessSessio
     .orderBy(desc(processSessions.startedAt))
     .limit(1);
   return row ?? null;
+}
+
+export async function getLatestSessionForRunner(
+  projectId: string,
+  runnerId: string,
+): Promise<ProcessSessionRow | null> {
+  const [row] = await db
+    .select()
+    .from(processSessions)
+    .where(and(eq(processSessions.projectId, projectId), eq(processSessions.runnerId, runnerId)))
+    .orderBy(desc(processSessions.startedAt))
+    .limit(1);
+  return row ?? null;
+}
+
+/** Total recorded launches per project+runner, used to restore restart counts on boot. */
+export async function countSessionsByProjectRunner(): Promise<Map<string, number>> {
+  const rows = await db
+    .select({
+      projectId: processSessions.projectId,
+      runnerId: processSessions.runnerId,
+      value: count(),
+    })
+    .from(processSessions)
+    .groupBy(processSessions.projectId, processSessions.runnerId);
+  const map = new Map<string, number>();
+  for (const row of rows) {
+    if (!row.runnerId) continue;
+    map.set(`${row.projectId}:${row.runnerId}`, Number(row.value));
+  }
+  return map;
 }
 
 export async function getSessionById(id: string): Promise<ProcessSessionRow | null> {

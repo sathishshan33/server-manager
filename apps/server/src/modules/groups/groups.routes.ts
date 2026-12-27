@@ -36,6 +36,15 @@ const idParamSchema = z.object({
   id: z.string().uuid(),
 });
 
+const groupActionSchema = z
+  .object({
+    runnerSelections: z
+      .record(z.string().uuid(), z.array(z.string().min(1).max(64)).max(50))
+      .optional(),
+  })
+  .strict()
+  .default({});
+
 export async function registerGroupRoutes(app: FastifyInstance): Promise<void> {
   const service = new GroupsService(app.projectsService);
 
@@ -107,9 +116,15 @@ export async function registerGroupRoutes(app: FastifyInstance): Promise<void> {
       },
       async (request) => {
         const { id } = parseInput(idParamSchema, request.params, 'Group ID');
-        return service.runLifecycleAction(id, action, (project) => {
-          app.realtimeHub.broadcastProject(project);
-        });
+        const { runnerSelections } = parseInput(groupActionSchema, request.body ?? {}, 'Group action');
+        return service.runLifecycleAction(
+          id,
+          action,
+          (project) => {
+            app.realtimeHub.broadcastProject(project);
+          },
+          runnerSelections,
+        );
       },
     );
   }

@@ -15,6 +15,8 @@ const LOG_TYPES: readonly LogType[] = ['stdout', 'stderr', 'system'];
 interface StoredEvent {
   projectId: string;
   sessionId: string | null;
+  runnerId: string | null;
+  runnerLabel: string | null;
   type: LogType;
   message: string;
   timestamp: string;
@@ -32,6 +34,8 @@ export interface PendingLogEvent {
   projectId: string;
   sessionId: string | null;
   sessionUuid: string | null;
+  runnerId?: string | null;
+  runnerLabel?: string | null;
   type: LogType;
   message: string;
   timestamp: Date;
@@ -41,6 +45,7 @@ export interface LogQuery {
   limit: number;
   before?: string;
   types?: LogType[];
+  runnerId?: string;
   search?: string;
 }
 
@@ -70,6 +75,8 @@ export async function appendLogEvents(events: PendingLogEvent[]): Promise<void> 
     const file = projectEventsFile(event.projectId, event.sessionUuid);
     const line = JSON.stringify({
       sessionId: event.sessionId,
+      ...(event.runnerId ? { runnerId: event.runnerId } : {}),
+      ...(event.runnerLabel ? { runnerLabel: event.runnerLabel } : {}),
       type: event.type,
       message: event.message,
       timestamp: event.timestamp.toISOString(),
@@ -170,6 +177,8 @@ async function readProjectEvents(projectId: string): Promise<StoredEvent[]> {
         events.push({
           projectId,
           sessionId: typeof parsed.sessionId === 'string' ? parsed.sessionId : null,
+          runnerId: typeof parsed.runnerId === 'string' ? parsed.runnerId : null,
+          runnerLabel: typeof parsed.runnerLabel === 'string' ? parsed.runnerLabel : null,
           type: parsed.type,
           message: parsed.message,
           timestamp: parsed.timestamp,
@@ -189,6 +198,7 @@ async function readProjectEvents(projectId: string): Promise<StoredEvent[]> {
 function matchesQuery(event: StoredEvent, query: LogQuery, cursor: LogCursor | null): boolean {
   if (cursor && !isOlderThanCursor(event, cursor)) return false;
   if (query.types && query.types.length > 0 && !query.types.includes(event.type)) return false;
+  if (query.runnerId && event.runnerId !== query.runnerId) return false;
   const needle = query.search?.trim().toLowerCase();
   if (needle && !event.message.toLowerCase().includes(needle)) return false;
   return true;
@@ -198,6 +208,8 @@ function toLogEntry(event: StoredEvent): LogEntry {
   return {
     projectId: event.projectId,
     sessionId: event.sessionId,
+    runnerId: event.runnerId,
+    runnerLabel: event.runnerLabel,
     type: event.type,
     message: event.message,
     timestamp: event.timestamp,

@@ -7,17 +7,21 @@ import {
   GitCommitHorizontal,
   MemoryStick,
   Network,
+  Play,
+  RotateCcw,
   ServerCog,
+  Square,
   Terminal,
 } from 'lucide-react';
 import type { ProjectDto } from '@server-manager/shared';
 import { DeploymentStatusBadge } from '@/components/deployments/deployment-status';
 import { ManualExecutionsRunner } from '@/components/projects/manual-executions-runner';
+import { StatusBadge } from '@/components/projects/status-badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { useProjectLifecycleAction } from '@/hooks/use-project-actions';
 import { useProjectDeployments } from '@/hooks/use-queries';
 import {
-  cn,
   compactHash,
   formatBytes,
   formatCpu,
@@ -34,7 +38,9 @@ export function ProjectOverviewTab({
   onTabChange: (tab: string) => void;
 }) {
   const deployments = useProjectDeployments(project.id);
+  const action = useProjectLifecycleAction();
   const runtime = project.runtime;
+  const runnerRuntimes = runtime.runners ?? [];
 
   const cards = [
     {
@@ -122,42 +128,143 @@ export function ProjectOverviewTab({
               <InfoPair label="Last signal" value={runtime.lastExitSignal ?? '-'} mono />
               <div className="sm:col-span-2">
                 <div className="mb-1.5 text-[9px] uppercase tracking-[0.07em] text-subtle">
-                  Executions
+                  Runners ({runnerRuntimes.length})
                 </div>
                 <div className="space-y-1.5">
-                  {project.executions.map((execution, index) => (
-                    <div
-                      key={execution.id}
-                      className={cn(
-                        'rounded border px-2.5 py-2',
-                        execution.runner
-                          ? 'border-accent/25 bg-accent/[0.04]'
-                          : 'border-line bg-[#080a0c]',
-                      )}
-                    >
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-mono text-[9px] text-subtle">
-                          {String(index + 1).padStart(2, '0')}
-                        </span>
-                        <span className="truncate text-[10.5px] text-muted">{execution.label}</span>
-                        {execution.runner ? (
-                          <span className="ml-auto shrink-0 rounded border border-accent/30 px-1 font-mono text-[8px] uppercase tracking-wide text-accent">
-                            runner
-                          </span>
-                        ) : null}
-                      </div>
-                      <code className="mt-1 block overflow-x-auto whitespace-nowrap font-mono text-[10px] text-subtle">
-                        {execution.command}
-                      </code>
-                      {execution.workingDirectory ? (
-                        <div className="mt-1 truncate font-mono text-[9px] text-subtle/70">
-                          in /{execution.workingDirectory}
-                        </div>
-                      ) : null}
+                  {runnerRuntimes.length === 0 ? (
+                    <div className="rounded border border-dashed border-line px-2.5 py-2 text-[10.5px] text-subtle">
+                      No runners configured.
                     </div>
-                  ))}
+                  ) : (
+                    runnerRuntimes.map((runner, index) => {
+                      const isRunnerActive =
+                        runner.status === 'running' || runner.status === 'starting';
+                      const isRunnerBusy =
+                        runner.status === 'starting' || runner.status === 'stopping';
+                      return (
+                        <div
+                          key={runner.runnerId}
+                          className="rounded border border-accent/25 bg-accent/[0.04] px-2.5 py-2"
+                        >
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-[9px] text-subtle">
+                              {String(index + 1).padStart(2, '0')}
+                            </span>
+                            <span className="truncate text-[10.5px] font-medium text-ink">
+                              {runner.label}
+                            </span>
+                            {runner.port ? (
+                              <span className="font-mono text-[9px] text-subtle">
+                                :{runner.port}
+                              </span>
+                            ) : null}
+                            <StatusBadge status={runner.status} />
+                            <div className="ml-auto flex shrink-0 items-center gap-1">
+                              {!isRunnerActive ? (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-6 px-2 text-[10px]"
+                                  disabled={action.isPending || isRunnerBusy}
+                                  onClick={() =>
+                                    action.mutate({
+                                      projectId: project.id,
+                                      action: 'start',
+                                      runnerIds: [runner.runnerId],
+                                    })
+                                  }
+                                >
+                                  <Play className="h-2.5 w-2.5" />
+                                  Start
+                                </Button>
+                              ) : (
+                                <>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-6 px-2 text-[10px]"
+                                    disabled={action.isPending || isRunnerBusy}
+                                    onClick={() =>
+                                      action.mutate({
+                                        projectId: project.id,
+                                        action: 'restart',
+                                        runnerIds: [runner.runnerId],
+                                      })
+                                    }
+                                  >
+                                    <RotateCcw className="h-2.5 w-2.5" />
+                                    Restart
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-6 px-2 text-[10px] text-danger hover:text-danger"
+                                    disabled={action.isPending || isRunnerBusy}
+                                    onClick={() =>
+                                      action.mutate({
+                                        projectId: project.id,
+                                        action: 'stop',
+                                        runnerIds: [runner.runnerId],
+                                      })
+                                    }
+                                  >
+                                    <Square className="h-2.5 w-2.5" />
+                                    Stop
+                                  </Button>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                          <code className="mt-1 block overflow-x-auto whitespace-nowrap font-mono text-[10px] text-subtle">
+                            {runner.command}
+                          </code>
+                          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[9px] text-subtle">
+                            <span>PID {runner.pid ?? '-'}</span>
+                            <span>CPU {formatCpu(runner.cpuPercent)}</span>
+                            <span>RAM {formatBytes(runner.memoryBytes)}</span>
+                            <span>Uptime {formatUptime(runner.uptimeSeconds)}</span>
+                            {runner.workingDirectory ? (
+                              <span>in /{runner.workingDirectory}</span>
+                            ) : null}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
                 </div>
               </div>
+              {project.executions.length > 0 ? (
+                <div className="sm:col-span-2">
+                  <div className="mb-1.5 text-[9px] uppercase tracking-[0.07em] text-subtle">
+                    Deployment Executions
+                  </div>
+                  <div className="space-y-1.5">
+                    {project.executions.map((execution, index) => (
+                      <div
+                        key={execution.id}
+                        className="rounded border border-line bg-[#080a0c] px-2.5 py-2"
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono text-[9px] text-subtle">
+                            {String(index + 1).padStart(2, '0')}
+                          </span>
+                          <span className="truncate text-[10.5px] text-muted">
+                            {execution.label}
+                          </span>
+                        </div>
+                        <code className="mt-1 block overflow-x-auto whitespace-nowrap font-mono text-[10px] text-subtle">
+                          {execution.command}
+                        </code>
+                        {execution.workingDirectory ? (
+                          <div className="mt-1 truncate font-mono text-[9px] text-subtle/70">
+                            in /{execution.workingDirectory}
+                          </div>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
               {project.manualExecutions?.length > 0 ? (
                 <div className="sm:col-span-2">
                   <div className="mb-1.5 text-[9px] uppercase tracking-[0.07em] text-subtle">

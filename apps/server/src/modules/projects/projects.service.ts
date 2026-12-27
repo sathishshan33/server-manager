@@ -5,7 +5,9 @@ import type {
   ProjectCreateInput,
   ProjectDto,
   ProjectReadmeResponse,
+  ProjectRunnerActionItemResult,
   ProjectSourceType,
+  ProjectStartResult,
   ProjectUpdateInput,
   RestartPolicy,
 } from '@server-manager/shared';
@@ -44,6 +46,11 @@ import {
   serializeExecutions,
   serializeManualExecutions,
 } from './executions.js';
+import {
+  normalizeRunners,
+  parseRunners,
+  serializeRunners,
+} from './runners.js';
 import {
   detectDependencyCycle,
   normalizeDependencies,
@@ -141,6 +148,7 @@ export class ProjectsService {
     }
     const branch = isLocal ? 'local' : normalizeBranch(input.branch || 'main');
     const executions = normalizeExecutions(input.executions);
+    const runners = normalizeRunners(input.runners);
     const manualExecutions = normalizeManualExecutions(input.manualExecutions);
     const dependencies = await this.validateProjectDependencies(
       normalizeDependencies(input.dependencies),
@@ -163,6 +171,7 @@ export class ProjectsService {
       installDirectory: directory,
       sourceType,
       executions: serializeExecutions(executions),
+      runners: serializeRunners(runners),
       manualExecutions: serializeManualExecutions(manualExecutions),
       dependencies: serializeDependencies(dependencies),
       environmentVariables: encryptJson(environment),
@@ -222,6 +231,8 @@ export class ProjectsService {
     }
     const executions =
       input.executions !== undefined ? normalizeExecutions(input.executions) : undefined;
+    const runners =
+      input.runners !== undefined ? normalizeRunners(input.runners) : undefined;
     const manualExecutions =
       input.manualExecutions !== undefined
         ? normalizeManualExecutions(input.manualExecutions)
@@ -256,7 +267,8 @@ export class ProjectsService {
       patch.branch = normalizeBranch(input.branch);
     }
     if (input.installDirectory !== undefined) patch.installDirectory = directory;
-    if (executions) patch.executions = serializeExecutions(executions);
+    if (executions !== undefined) patch.executions = serializeExecutions(executions);
+    if (runners !== undefined) patch.runners = serializeRunners(runners);
     if (manualExecutions !== undefined) {
       patch.manualExecutions = serializeManualExecutions(manualExecutions);
     }
@@ -275,26 +287,32 @@ export class ProjectsService {
       patch.stopTimeoutMs = clamp(input.stopTimeoutMs, 500, 120_000);
     const row = await updateProjectRow(id, patch);
     if (!row) throw new AppError('Project not found', { statusCode: 404, code: 'not_found' });
+    this.processes.syncProjectConfig(row);
     return this.toDto(row);
   }
 
-  async start(id: string): Promise<ProjectDto> {
-    await this.processes.start(id);
+  async start(id: string, runnerIds?: string[]): Promise<ProjectStartResult> {
+    const { results } = await this.processes.start(id, runnerIds);
+    const project = await this.get(id);
+    return { project, results };
+  }
+
+  async stop(id: string, runnerIds?: string[]): Promise<ProjectDto> {
+    await this.processes.stop(id, runnerIds ? { runnerIds } : undefined);
     return this.get(id);
   }
 
-  async stop(id: string): Promise<ProjectDto> {
-    await this.processes.stop(id);
-    return this.get(id);
+  async restart(id: string, runnerIds?: string[]): Promise<{
+    project: ProjectDto;
+    results: ProjectRunnerActionItemResult[];
+  }> {
+    const { results } = await this.processes.restart(id, runnerIds);
+    const project = await this.get(id);
+    return { project, results };
   }
 
-  async restart(id: string): Promise<ProjectDto> {
-    await this.processes.restart(id);
-    return this.get(id);
-  }
-
-  async deleteProcess(id: string): Promise<ProjectDto> {
-    await this.processes.killProcess(id);
+  async deleteProcess(id: string, runnerIds?: string[]): Promise<ProjectDto> {
+    await this.processes.killProcess(id, runnerIds);
     return this.get(id);
   }
 
@@ -481,6 +499,7 @@ export class ProjectsService {
       branch: row.branch,
       installDirectory: row.installDirectory,
       executions: parseExecutions(row.executions),
+      runners: parseRunners(row.runners),
       manualExecutions: parseManualExecutions(row.manualExecutions),
       dependencies: parseDependencies(row.dependencies),
       environmentVariables: this.maskedEnvironment(row),

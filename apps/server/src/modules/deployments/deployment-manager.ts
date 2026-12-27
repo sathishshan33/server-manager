@@ -17,9 +17,9 @@ import { ProcessManager } from '../processes/process-manager.js';
 import { findProjectRow, saveDeploymentMetadata, setDesiredState } from '../projects/projects.repository.js';
 import {
   parseExecutions,
-  requireRunnerExecution,
   resolveExecutionCwd,
 } from '../projects/executions.js';
+import { parseRunners, selectRunners } from '../projects/runners.js';
 import {
   backupProjectEnv,
   restoreProjectEnv,
@@ -55,9 +55,9 @@ export class DeploymentManager {
       const secrets = Object.values(environment);
       this.logs.configureProject(project.id, environment);
 
-      const executions = parseExecutions(project.executions);
-      const runner = requireRunnerExecution(executions, project.name);
-      const oneShotExecutions = executions.filter((execution) => !execution.runner);
+      const oneShotExecutions = parseExecutions(project.executions);
+      const allRunners = parseRunners(project.runners);
+      const selectedRunners = selectRunners(allRunners, request.runnerIds, project.name);
 
       const deploymentId = newId();
       await insertDeployment({
@@ -69,6 +69,7 @@ export class DeploymentManager {
           commitHash: request.commitHash ?? null,
           force: project.sourceType === 'git' ? (request.force ?? false) : false,
           preserveEnv: request.preserveEnv ?? false,
+          runnerIds: selectedRunners.map((r) => r.id),
         },
       });
       await markDeploymentRunning(deploymentId);
@@ -205,12 +206,29 @@ export class DeploymentManager {
           );
         }
 
-        await nextStep('stopping the current process if necessary…');
-        await this.processes.stopForDeploy(project, 'Stopping current process for deployment…');
+        await nextStep('stopping current runner processes if necessary…');
+        await this.processes.stopForDeploy(project, 'Stopping current runners for deployment…');
 
-        await nextStep(`starting runner "${runner.label}": ${runner.command}`);
+        await nextStep(
+          `starting ${selectedRunners.length} runner(s): ${selectedRunners.map((r) => r.label).join(', ')}`,
+        );
         await setDesiredState(project.id, 'running');
-        await this.processes.start(project.id);
+        const startOutcome = await this.processes.start(
+          project.id,
+          selectedRunners.map((r) => r.id),
+        );
+        const failedRunners = startOutcome.results.filter((r) => r.status === 'error');
+        if (failedRunners.length > 0) {
+          for (const failed of failedRunners) {
+            await append('stderr', `Runner "${failed.label}" failed to start: ${failed.error ?? 'unknown error'}`);
+          }
+          if (failedRunners.length === startOutcome.results.length) {
+            throw new AppError(
+              `All selected runners failed to start: ${failedRunners.map((f) => f.label).join(', ')}`,
+              { statusCode: 500, code: 'runners_start_failed' },
+            );
+          }
+        }
 
         await nextStep('saving deployment metadata…');
         const completed = new Date();

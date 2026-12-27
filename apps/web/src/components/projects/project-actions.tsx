@@ -25,6 +25,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { DeployDialog } from '@/components/projects/deploy-dialog';
+import { RunnerSelectDialog } from '@/components/projects/runner-select-dialog';
 import { useProjectLifecycleAction } from '@/hooks/use-project-actions';
 import { cn } from '@/lib/utils';
 
@@ -46,13 +47,14 @@ export function ProjectActions({
   const navigate = useNavigate();
   const action = useProjectLifecycleAction();
   const [deployOpen, setDeployOpen] = React.useState(false);
+  const [runnerSelectOpen, setRunnerSelectOpen] = React.useState(false);
 
   const isRunning = project.runtime.status === 'running' || project.runtime.status === 'starting';
   const isBusy = project.runtime.status === 'starting' || project.runtime.status === 'stopping';
   const pendingAction = action.isPending ? action.variables?.action : undefined;
 
-  const perform = (actionName: 'start' | 'stop' | 'restart') =>
-    action.mutate({ projectId: project.id, action: actionName });
+  const perform = (actionName: 'start' | 'stop' | 'restart', runnerIds?: string[]) =>
+    action.mutate({ projectId: project.id, action: actionName, runnerIds });
 
   const openSettings = () => {
     if (onSettings) onSettings();
@@ -95,8 +97,13 @@ export function ProjectActions({
   ];
 
   const runControl = (controlKey: (typeof controls)[number]['key']) => {
-    if (controlKey === 'deploy') setDeployOpen(true);
-    else perform(controlKey);
+    if (controlKey === 'deploy') {
+      setDeployOpen(true);
+    } else if (controlKey === 'start' && (project.runners?.length ?? 0) > 1) {
+      setRunnerSelectOpen(true);
+    } else {
+      perform(controlKey);
+    }
   };
 
   const actionMenu = (
@@ -187,6 +194,13 @@ export function ProjectActions({
           {actionMenu}
         </div>
         <DeployDialog project={project} open={deployOpen} onOpenChange={setDeployOpen} />
+        <RunnerSelectDialog
+          project={project}
+          open={runnerSelectOpen}
+          onOpenChange={setRunnerSelectOpen}
+          isPending={action.isPending}
+          onConfirm={(runnerIds) => perform('start', runnerIds)}
+        />
       </>
     );
   }
@@ -236,6 +250,13 @@ export function ProjectActions({
 
       <div className={cn('flex justify-end sm:hidden', className)}>{actionMenu}</div>
       <DeployDialog project={project} open={deployOpen} onOpenChange={setDeployOpen} />
+      <RunnerSelectDialog
+        project={project}
+        open={runnerSelectOpen}
+        onOpenChange={setRunnerSelectOpen}
+        isPending={action.isPending}
+        onConfirm={(runnerIds) => perform('start', runnerIds)}
+      />
     </>
   );
 }

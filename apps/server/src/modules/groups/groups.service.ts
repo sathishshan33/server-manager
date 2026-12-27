@@ -159,6 +159,7 @@ export class GroupsService {
     id: string,
     action: 'start' | 'stop' | 'restart',
     onProjectUpdate?: (project: ProjectDto) => void,
+    runnerSelections?: Record<string, string[]>,
   ): Promise<ProjectGroupActionResult> {
     const group = await this.get(id);
     if (group.projectIds.length === 0) {
@@ -175,14 +176,37 @@ export class GroupsService {
       try {
         const current = await this.projectsService.get(projectId);
         projectName = current.name;
-        const updated =
-          action === 'start'
-            ? await this.projectsService.start(projectId)
-            : action === 'stop'
-              ? await this.projectsService.stop(projectId)
-              : await this.projectsService.restart(projectId);
+        const selectedRunnerIds = runnerSelections?.[projectId];
+        let updated: ProjectDto;
+        let failedRunners: string[] = [];
+
+        if (action === 'start') {
+          const outcome = await this.projectsService.start(projectId, selectedRunnerIds);
+          updated = outcome.project;
+          failedRunners = outcome.results
+            .filter((r) => r.status === 'error')
+            .map((r) => `${r.label}: ${r.error ?? 'failed'}`);
+        } else if (action === 'stop') {
+          updated = await this.projectsService.stop(projectId, selectedRunnerIds);
+        } else {
+          const outcome = await this.projectsService.restart(projectId, selectedRunnerIds);
+          updated = outcome.project;
+          failedRunners = outcome.results
+            .filter((r) => r.status === 'error')
+            .map((r) => `${r.label}: ${r.error ?? 'failed'}`);
+        }
+
         onProjectUpdate?.(updated);
-        results.push({ projectId, projectName: updated.name, status: 'ok' });
+        if (failedRunners.length > 0) {
+          results.push({
+            projectId,
+            projectName: updated.name,
+            status: 'error',
+            error: failedRunners.join('; '),
+          });
+        } else {
+          results.push({ projectId, projectName: updated.name, status: 'ok' });
+        }
       } catch (err) {
         results.push({
           projectId,

@@ -26,7 +26,26 @@ const executionSchema = z
   })
   .strict();
 
-const executionsSchema = z.array(executionSchema).min(1).max(50);
+const executionsSchema = z.array(executionSchema).max(50);
+
+const runnerSchema = z
+  .object({
+    id: z.string().min(1).max(64).optional(),
+    label: z.string().max(120).optional(),
+    command: z.string().min(1).max(4096),
+    workingDirectory: z.string().max(4096).optional(),
+    port: z.number().int().min(1).max(65535).nullable().optional(),
+  })
+  .strict();
+
+const runnersSchema = z.array(runnerSchema).min(1).max(50);
+
+const runnerIdsBodySchema = z
+  .object({
+    runnerIds: z.array(z.string().min(1).max(64)).max(50).optional(),
+  })
+  .strict()
+  .default({});
 
 const manualExecutionSchema = z
   .object({
@@ -57,7 +76,8 @@ const createSchema = z
     repositoryUrl: z.string().min(1).max(2048).optional(),
     branch: z.string().min(1).max(255).optional(),
     installDirectory: z.string().max(4096).optional(),
-    executions: executionsSchema,
+    executions: executionsSchema.default([]),
+    runners: runnersSchema,
     manualExecutions: manualExecutionsSchema.optional(),
     dependencies: dependenciesSchema.optional(),
     environmentVariables: envSchema.optional(),
@@ -78,6 +98,7 @@ const updateSchema = z
     branch: z.string().min(1).max(255).optional(),
     installDirectory: z.string().min(1).max(4096).optional(),
     executions: executionsSchema.optional(),
+    runners: runnersSchema.optional(),
     manualExecutions: manualExecutionsSchema.optional(),
     dependencies: dependenciesSchema.optional(),
     environmentVariables: envSchema.optional(),
@@ -94,6 +115,7 @@ const deploySchema = z
     commitHash: z.string().regex(/^[0-9a-f]{7,40}$/i).optional(),
     force: z.boolean().optional(),
     preserveEnv: z.boolean().optional(),
+    runnerIds: z.array(z.string().min(1).max(64)).max(50).optional(),
   })
   .strict()
   .default({});
@@ -110,6 +132,7 @@ const logsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(2000).default(500),
   before: z.string().max(256).optional(),
   types: z.string().optional(),
+  runnerId: z.string().max(64).optional(),
   search: z.string().max(200).optional(),
 });
 
@@ -270,28 +293,32 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
 
   app.post('/api/projects/:id/start', guard, async (request) => {
     const { id } = request.params as { id: string };
-    const project = await service.start(id);
-    app.realtimeHub.broadcastProject(project);
-    return project;
+    const { runnerIds } = parseInput(runnerIdsBodySchema, request.body ?? {}, 'Start request');
+    const outcome = await service.start(id, runnerIds);
+    app.realtimeHub.broadcastProject(outcome.project);
+    return outcome;
   });
 
   app.post('/api/projects/:id/stop', guard, async (request) => {
     const { id } = request.params as { id: string };
-    const project = await service.stop(id);
+    const { runnerIds } = parseInput(runnerIdsBodySchema, request.body ?? {}, 'Stop request');
+    const project = await service.stop(id, runnerIds);
     app.realtimeHub.broadcastProject(project);
     return project;
   });
 
   app.post('/api/projects/:id/restart', guard, async (request) => {
     const { id } = request.params as { id: string };
-    const project = await service.restart(id);
-    app.realtimeHub.broadcastProject(project);
-    return project;
+    const { runnerIds } = parseInput(runnerIdsBodySchema, request.body ?? {}, 'Restart request');
+    const outcome = await service.restart(id, runnerIds);
+    app.realtimeHub.broadcastProject(outcome.project);
+    return outcome;
   });
 
   app.delete('/api/projects/:id/process', guard, async (request) => {
     const { id } = request.params as { id: string };
-    const project = await service.deleteProcess(id);
+    const { runnerIds } = parseInput(runnerIdsBodySchema, request.body ?? {}, 'Delete process request');
+    const project = await service.deleteProcess(id, runnerIds);
     app.realtimeHub.broadcastProject(project);
     return project;
   });
@@ -342,6 +369,7 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
       limit: query.limit,
       before: query.before,
       types: parseLogTypes(query.types),
+      runnerId: query.runnerId,
       search: query.search,
     });
   });
@@ -379,6 +407,7 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
     return rows.map((row) => ({
       id: row.id,
       projectId: row.projectId,
+      runnerId: row.runnerId ?? null,
       pid: row.pid,
       sessionUuid: row.sessionUuid,
       command: row.command,

@@ -44,9 +44,8 @@ export const LOG_TYPES = ['stdout', 'stderr', 'system'] as const;
 export type LogType = (typeof LOG_TYPES)[number];
 
 /**
- * One command in a project's deploy pipeline. Commands run top-to-bottom during
- * a deployment. Exactly one execution is the runner: it is the long-lived main
- * process, started after every non-runner execution has finished.
+ * One one-shot command in a project's deploy pipeline. Commands run
+ * top-to-bottom during a deployment before runners are restarted.
  */
 export interface ProjectExecution {
   id: string;
@@ -54,7 +53,8 @@ export interface ProjectExecution {
   command: string;
   /** Optional subdirectory of the project root where the command runs. */
   workingDirectory: string;
-  runner: boolean;
+  /** @deprecated Legacy field kept only for reading pre-migration payloads. */
+  runner?: boolean;
 }
 
 export interface ProjectExecutionInput {
@@ -64,7 +64,66 @@ export interface ProjectExecutionInput {
   command: string;
   /** Optional path relative to the project root. */
   workingDirectory?: string;
+  /** @deprecated Legacy field ignored on save. */
   runner?: boolean;
+}
+
+/**
+ * One long-lived supervised process belonging to a project. A project can
+ * define one or more runners; their array order controls both display order
+ * in selection modals and sequential launch order.
+ */
+export interface ProjectRunner {
+  id: string;
+  label: string;
+  command: string;
+  /** Optional subdirectory of the project root where the runner starts. */
+  workingDirectory: string;
+  /** Optional per-runner port override. */
+  port: number | null;
+}
+
+export interface ProjectRunnerInput {
+  /** Reused when editing an existing runner; generated when omitted. */
+  id?: string;
+  label?: string;
+  command: string;
+  /** Optional path relative to the project root. */
+  workingDirectory?: string;
+  /** Optional per-runner port override. */
+  port?: number | null;
+}
+
+export interface ProjectRunnerRuntime {
+  runnerId: string;
+  label: string;
+  command: string;
+  workingDirectory: string;
+  port: number | null;
+  status: ProjectStatus;
+  pid: number | null;
+  sessionId: string | null;
+  startedAt: string | null;
+  uptimeSeconds: number | null;
+  cpuPercent: number;
+  memoryBytes: number;
+  processCount: number;
+  restartCount: number;
+  lastExitCode: number | null;
+  lastExitSignal: string | null;
+  autoRestartScheduled: boolean;
+}
+
+export interface ProjectRunnerActionItemResult {
+  runnerId: string;
+  label: string;
+  status: 'ok' | 'error';
+  error?: string;
+}
+
+export interface ProjectStartResult {
+  project: ProjectDto;
+  results: ProjectRunnerActionItemResult[];
 }
 
 /**
@@ -144,8 +203,10 @@ export interface ProjectDto {
   repositoryUrl: string;
   branch: string;
   installDirectory: string;
-  /** Ordered deploy pipeline. Exactly one entry has runner = true. */
+  /** Ordered deploy pipeline (one-shot commands). */
   executions: ProjectExecution[];
+  /** Ordered supervised runners (long-lived processes). */
+  runners: ProjectRunner[];
   /** On-demand commands that are run manually after deployment. */
   manualExecutions: ProjectManualExecution[];
   /** Optional startup dependencies (other projects, systemd units, or network). */
@@ -183,6 +244,8 @@ export interface ProjectRuntime {
   lastExitCode: number | null;
   lastExitSignal: string | null;
   autoRestartScheduled: boolean;
+  /** Per-runner live runtime state in configured runner order. */
+  runners: ProjectRunnerRuntime[];
 }
 
 export interface DiskUsage {
@@ -333,6 +396,7 @@ export interface DeploymentDto {
 export interface ProcessSessionDto {
   id: string;
   projectId: string;
+  runnerId: string | null;
   pid: number;
   sessionUuid: string;
   command: string;
@@ -348,6 +412,8 @@ export interface LogEntry {
   id?: number;
   projectId: string;
   sessionId: string | null;
+  runnerId?: string | null;
+  runnerLabel?: string | null;
   type: LogType;
   message: string;
   timestamp: string;
@@ -403,6 +469,8 @@ export interface DeployRequest {
   force?: boolean;
   /** Back up the project .env before checkout and restore it afterward. */
   preserveEnv?: boolean;
+  /** Optional subset of runner IDs to start after deploy; omitted starts all. */
+  runnerIds?: string[];
 }
 
 export interface ProjectCreateInput {
@@ -414,8 +482,10 @@ export interface ProjectCreateInput {
   branch?: string;
   /** Required for local projects. Optional for Git projects: a folder is allocated under the projects root when omitted. */
   installDirectory?: string;
-  /** Ordered pipeline; exactly one entry must be the runner. */
+  /** Ordered one-shot deploy pipeline commands (may be empty). */
   executions: ProjectExecutionInput[];
+  /** Ordered supervised runners (at least one required). */
+  runners: ProjectRunnerInput[];
   /** Optional on-demand manual executions. */
   manualExecutions?: ProjectManualExecutionInput[];
   /** Optional startup dependencies. */
@@ -1052,6 +1122,11 @@ export interface ProjectGroupInput {
   name: string;
   description?: string | null;
   projectIds: string[];
+}
+
+export interface ProjectGroupStartInput {
+  /** Optional map of projectId -> selected runnerIds. Omitted projects run all runners. */
+  runnerSelections?: Record<string, string[]>;
 }
 
 export interface ProjectGroupActionItemResult {

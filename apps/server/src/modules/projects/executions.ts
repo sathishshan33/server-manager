@@ -59,19 +59,20 @@ export async function resolveExecutionCwd(
 }
 
 /**
- * Validate a user-supplied pipeline and fill in stable ids/labels.
- * Exactly one execution must be marked as the runner.
+ * Validate a user-supplied deploy pipeline and fill in stable ids/labels.
+ * Deployment executions are one-shot commands (may be empty).
  */
-export function normalizeExecutions(input: ProjectExecutionInput[]): ProjectExecution[] {
-  if (!Array.isArray(input) || input.length === 0) {
-    throw new ValidationError('Add at least one execution');
+export function normalizeExecutions(input?: ProjectExecutionInput[]): ProjectExecution[] {
+  if (!input || input.length === 0) return [];
+  if (!Array.isArray(input)) {
+    throw new ValidationError('Executions must be an array');
   }
   if (input.length > MAX_EXECUTIONS) {
     throw new ValidationError(`A project can have at most ${MAX_EXECUTIONS} executions`);
   }
 
   const seenIds = new Set<string>();
-  const executions = input.map((entry, index) => {
+  return input.map((entry, index) => {
     const label = (entry.label ?? '').trim() || `Execution ${index + 1}`;
     if (label.length > 120) {
       throw new ValidationError('Execution labels must be 120 characters or fewer');
@@ -87,18 +88,8 @@ export function normalizeExecutions(input: ProjectExecutionInput[]): ProjectExec
     if (seenIds.has(id)) id = newId();
     seenIds.add(id);
 
-    return { id, label, command, workingDirectory, runner: Boolean(entry.runner) };
+    return { id, label, command, workingDirectory };
   });
-
-  const runners = executions.filter((execution) => execution.runner);
-  if (runners.length === 0) {
-    throw new ValidationError('Mark exactly one execution as the runner');
-  }
-  if (runners.length > 1) {
-    throw new ValidationError('Only one execution can be the runner');
-  }
-
-  return executions;
 }
 
 export function serializeExecutions(executions: ProjectExecution[]): string {
@@ -106,10 +97,10 @@ export function serializeExecutions(executions: ProjectExecution[]): string {
 }
 
 /**
- * Parse the persisted pipeline. Commands are validated when saved, so this only
- * defends against manual database edits or a partially applied migration.
+ * Parse the persisted deploy pipeline. Gracefully returns [] if empty.
  */
-export function parseExecutions(raw: string): ProjectExecution[] {
+export function parseExecutions(raw: string | null | undefined): ProjectExecution[] {
+  if (!raw || !raw.trim()) return [];
   let value: unknown;
   try {
     value = JSON.parse(raw);
@@ -119,7 +110,7 @@ export function parseExecutions(raw: string): ProjectExecution[] {
       code: 'invalid_executions',
     });
   }
-  if (!Array.isArray(value) || value.length === 0) {
+  if (!Array.isArray(value)) {
     throw new AppError('Project executions are empty or malformed', {
       statusCode: 500,
       code: 'invalid_executions',
@@ -148,7 +139,13 @@ export function parseExecutions(raw: string): ProjectExecution[] {
         : `Execution ${index + 1}`;
     const workingDirectory =
       typeof record.workingDirectory === 'string' ? record.workingDirectory : '';
-    return { id, label, command, workingDirectory, runner: record.runner === true };
+    return {
+      id,
+      label,
+      command,
+      workingDirectory,
+      ...(record.runner === true ? { runner: true } : {}),
+    };
   });
 }
 

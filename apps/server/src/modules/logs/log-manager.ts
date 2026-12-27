@@ -36,6 +36,8 @@ interface SessionTailer {
   projectId: string;
   sessionId: string;
   sessionUuid: string;
+  runnerId: string | null;
+  runnerLabel: string | null;
   streams: StreamTail[];
   timer: NodeJS.Timeout;
   lastRotationCheck: number;
@@ -115,6 +117,8 @@ export class LogManager {
     projectId: string;
     sessionId: string;
     sessionUuid: string;
+    runnerId?: string | null;
+    runnerLabel?: string | null;
     from: 'start' | 'end';
     /** Used after daemon recovery to avoid replaying an entire old file. */
     existingStdoutBytes?: number;
@@ -147,6 +151,8 @@ export class LogManager {
       projectId: input.projectId,
       sessionId: input.sessionId,
       sessionUuid: input.sessionUuid,
+      runnerId: input.runnerId ?? null,
+      runnerLabel: input.runnerLabel ?? null,
       streams,
       timer: setInterval(() => {
         void this.pollTailer(tailer);
@@ -235,6 +241,8 @@ export class LogManager {
     const entry: LogEntry = {
       projectId: tailer.projectId,
       sessionId: tailer.sessionId,
+      runnerId: tailer.runnerId,
+      runnerLabel: tailer.runnerLabel,
       type: stream.stream,
       message,
       timestamp: timestamp.toISOString(),
@@ -243,6 +251,8 @@ export class LogManager {
       projectId: tailer.projectId,
       sessionId: tailer.sessionId,
       sessionUuid: tailer.sessionUuid,
+      runnerId: tailer.runnerId,
+      runnerLabel: tailer.runnerLabel,
       type: stream.stream,
       message,
       timestamp,
@@ -252,13 +262,22 @@ export class LogManager {
     this.ensureFlushTimer();
   }
 
-  async recordSystem(projectId: string, sessionId: string | null, message: string): Promise<void> {
+  async recordSystem(
+    projectId: string,
+    sessionId: string | null,
+    message: string,
+    runner?: { id?: string | null; label?: string | null },
+  ): Promise<void> {
     const clean = cleanLogLine(message, this.secrets.get(projectId) ?? []);
     const timestamp = new Date();
     const tailer = sessionId ? this.tails.get(sessionId) : undefined;
+    const runnerId = runner?.id ?? tailer?.runnerId ?? null;
+    const runnerLabel = runner?.label ?? tailer?.runnerLabel ?? null;
     const entry: LogEntry = {
       projectId,
       sessionId,
+      runnerId,
+      runnerLabel,
       type: 'system',
       message: clean,
       timestamp: timestamp.toISOString(),
@@ -267,6 +286,8 @@ export class LogManager {
       projectId,
       sessionId,
       sessionUuid: tailer?.sessionUuid ?? null,
+      runnerId,
+      runnerLabel,
       type: 'system',
       message: clean,
       timestamp,

@@ -27,6 +27,8 @@ interface DisplayLog {
   id?: number;
   projectId: string;
   sessionId: string | null;
+  runnerId?: string | null;
+  runnerLabel?: string | null;
   type: LogType;
   message: string;
   timestamp: string;
@@ -41,10 +43,12 @@ const TYPE_FILTERS: Array<{ value: TypeFilter; label: string }> = [
 
 function toDisplay(entry: LogEntry): DisplayLog {
   return {
-    key: `${entry.timestamp}|${entry.type}|${entry.message}`,
+    key: `${entry.timestamp}|${entry.runnerId ?? ''}|${entry.type}|${entry.message}`,
     id: entry.id,
     projectId: entry.projectId,
     sessionId: entry.sessionId,
+    runnerId: entry.runnerId ?? null,
+    runnerLabel: entry.runnerLabel ?? null,
     type: entry.type,
     message: entry.message,
     timestamp: entry.timestamp,
@@ -80,6 +84,7 @@ export function LogViewer({
   const [loadingOlder, setLoadingOlder] = React.useState(false);
   const [nextCursor, setNextCursor] = React.useState<string | null>(null);
   const [typeFilter, setTypeFilter] = React.useState<TypeFilter>('all');
+  const [runnerFilter, setRunnerFilter] = React.useState<string>('all');
   const [search, setSearch] = React.useState('');
   const [follow, setFollow] = React.useState(true);
   const [newLines, setNewLines] = React.useState(0);
@@ -102,6 +107,7 @@ export function LogViewer({
     setEntries([]);
     setNextCursor(null);
     setClearedAt(null);
+    setRunnerFilter('all');
     setFollow(true);
     setNewLines(0);
     seenRef.current = new Set();
@@ -153,15 +159,26 @@ export function LogViewer({
     setNewLines(0);
   }, [entries, follow]);
 
+  const runnerOptions = React.useMemo(() => {
+    const map = new Map<string, string>();
+    for (const entry of entries) {
+      if (entry.runnerId) {
+        map.set(entry.runnerId, entry.runnerLabel || entry.runnerId.slice(0, 8));
+      }
+    }
+    return [...map.entries()].map(([id, label]) => ({ id, label }));
+  }, [entries]);
+
   const filtered = React.useMemo(() => {
     const needle = search.trim().toLowerCase();
     return entries.filter((entry) => {
       if (typeFilter !== 'all' && entry.type !== typeFilter) return false;
+      if (runnerFilter !== 'all' && entry.runnerId !== runnerFilter) return false;
       if (needle && !entry.message.toLowerCase().includes(needle)) return false;
       if (clearedAt && new Date(entry.timestamp).getTime() < clearedAt) return false;
       return true;
     });
-  }, [entries, typeFilter, search, clearedAt]);
+  }, [entries, typeFilter, runnerFilter, search, clearedAt]);
 
   const counts = React.useMemo(() => {
     const result = { stdout: 0, stderr: 0, system: 0 };
@@ -268,6 +285,22 @@ export function LogViewer({
           </SelectContent>
         </Select>
 
+        {runnerOptions.length > 1 ? (
+          <Select value={runnerFilter} onValueChange={setRunnerFilter}>
+            <SelectTrigger className="h-7 w-[132px] border-line bg-[#0a0c0f] px-2 text-[10.5px]">
+              <SelectValue placeholder="All runners" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All runners</SelectItem>
+              {runnerOptions.map((option) => (
+                <SelectItem key={option.id} value={option.id}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : null}
+
         <div className="flex items-center gap-0.5">
           <Tooltip>
             <TooltipTrigger asChild>
@@ -340,7 +373,14 @@ export function LogViewer({
               >
                 {entry.type}
               </span>
-              <span className="whitespace-pre-wrap break-words">{entry.message}</span>
+              <span className="whitespace-pre-wrap break-words">
+                {entry.runnerLabel ? (
+                  <span className="mr-1.5 inline-block rounded border border-accent/25 bg-accent/[0.08] px-1 py-0 font-mono text-[8.5px] leading-tight text-accent/90">
+                    {entry.runnerLabel}
+                  </span>
+                ) : null}
+                {entry.message}
+              </span>
             </div>
           ))
         )}

@@ -85,37 +85,44 @@ export class ResourceMonitor {
     this.sampleDaemon();
     const roots = this.processes.getManagedRootPids();
     const metrics = await this.sampler.sample(roots.map((entry) => entry.pid));
-    const byPid = new Map(roots.map((entry) => [entry.pid, entry.projectId]));
-    const persist: Array<{
-      projectId: string;
-      cpuPercent: number;
-      memoryBytes: number;
-      processCount: number;
-      sampledAt: Date;
-    }> = [];
+    const byPid = new Map(roots.map((entry) => [entry.pid, entry]));
+    const projectTotals = new Map<
+      string,
+      { cpuPercent: number; memoryBytes: number; processCount: number }
+    >();
     const sampledAt = new Date();
 
     for (const [pid, values] of metrics) {
-      const projectId = byPid.get(pid);
-      if (!projectId) continue;
-      this.processes.updateMetrics(projectId, values);
-      persist.push({
-        projectId,
-        cpuPercent: values.cpuPercent,
-        memoryBytes: values.memoryBytes,
-        processCount: values.processCount,
-        sampledAt,
-      });
+      const target = byPid.get(pid);
+      if (!target) continue;
+      this.processes.updateMetrics(target.projectId, target.runnerId, values);
+      const current = projectTotals.get(target.projectId) ?? {
+        cpuPercent: 0,
+        memoryBytes: 0,
+        processCount: 0,
+      };
+      current.cpuPercent = Math.min(100, current.cpuPercent + values.cpuPercent);
+      current.memoryBytes += values.memoryBytes;
+      current.processCount += values.processCount;
+      projectTotals.set(target.projectId, current);
     }
     for (const root of roots) {
       if (!metrics.has(root.pid)) {
-        this.processes.updateMetrics(root.projectId, {
+        this.processes.updateMetrics(root.projectId, root.runnerId, {
           cpuPercent: 0,
           memoryBytes: 0,
           processCount: 0,
         });
       }
     }
+
+    const persist = [...projectTotals.entries()].map(([projectId, values]) => ({
+      projectId,
+      cpuPercent: Math.round(values.cpuPercent * 10) / 10,
+      memoryBytes: values.memoryBytes,
+      processCount: values.processCount,
+      sampledAt,
+    }));
 
     this.lastSystem = systemMetrics();
     this.samplesSincePersist += 1;

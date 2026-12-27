@@ -16,6 +16,7 @@ import type {
   ProjectEnvUnlockResponse,
   ProjectReadmeResponse,
   ProjectReorderInput,
+  ProjectStartResult,
   ProjectUpdateInput,
   ProcessSessionDto,
   DaemonInfo,
@@ -161,25 +162,25 @@ export const api = {
         method: 'DELETE',
         body: jsonBody({ deleteDirectory, confirmName }),
       }),
-    start: (id: string) =>
-      request<ProjectDto>(`/api/projects/${id}/start`, {
+    start: (id: string, runnerIds?: string[]) =>
+      request<ProjectStartResult>(`/api/projects/${id}/start`, {
         method: 'POST',
-        body: jsonBody({}),
+        body: jsonBody(runnerIds && runnerIds.length > 0 ? { runnerIds } : {}),
       }),
-    stop: (id: string) =>
+    stop: (id: string, runnerIds?: string[]) =>
       request<ProjectDto>(`/api/projects/${id}/stop`, {
         method: 'POST',
-        body: jsonBody({}),
+        body: jsonBody(runnerIds && runnerIds.length > 0 ? { runnerIds } : {}),
       }),
-    restart: (id: string) =>
-      request<ProjectDto>(`/api/projects/${id}/restart`, {
+    restart: (id: string, runnerIds?: string[]) =>
+      request<ProjectStartResult>(`/api/projects/${id}/restart`, {
         method: 'POST',
-        body: jsonBody({}),
+        body: jsonBody(runnerIds && runnerIds.length > 0 ? { runnerIds } : {}),
       }),
-    deleteProcess: (id: string) =>
+    deleteProcess: (id: string, runnerIds?: string[]) =>
       request<ProjectDto>(`/api/projects/${id}/process`, {
         method: 'DELETE',
-        body: jsonBody({}),
+        body: jsonBody(runnerIds && runnerIds.length > 0 ? { runnerIds } : {}),
       }),
     deploy: (id: string, input: DeployRequest) =>
       request<DeploymentDto>(`/api/projects/${id}/deploy`, {
@@ -473,20 +474,20 @@ export const api = {
         method: 'POST',
         body: jsonBody({ projectIds }),
       }),
-    start: (id: string) =>
+    start: (id: string, runnerSelections?: Record<string, string[]>) =>
       request<ProjectGroupActionResult>(`/api/groups/${id}/start`, {
         method: 'POST',
-        body: jsonBody({}),
+        body: jsonBody(runnerSelections ? { runnerSelections } : {}),
       }),
     stop: (id: string) =>
       request<ProjectGroupActionResult>(`/api/groups/${id}/stop`, {
         method: 'POST',
         body: jsonBody({}),
       }),
-    restart: (id: string) =>
+    restart: (id: string, runnerSelections?: Record<string, string[]>) =>
       request<ProjectGroupActionResult>(`/api/groups/${id}/restart`, {
         method: 'POST',
-        body: jsonBody({}),
+        body: jsonBody(runnerSelections ? { runnerSelections } : {}),
       }),
   },
 };

@@ -22,69 +22,59 @@ afterEach(async () => {
 });
 
 describe('project executions', () => {
-  it('fills ids and labels while preserving order', () => {
+  it('allows empty deployment pipelines and fills ids/labels while preserving order', () => {
+    expect(normalizeExecutions(undefined)).toEqual([]);
+    expect(normalizeExecutions([])).toEqual([]);
+
     const executions = normalizeExecutions([
       { command: 'npm ci' },
-      { id: 'runner-id', label: 'Start', command: 'npm start', runner: true },
+      { id: 'build-id', label: 'Build', command: 'npm run build' },
     ]);
 
     expect(executions).toHaveLength(2);
     expect(executions[0]).toMatchObject({
       label: 'Execution 1',
       command: 'npm ci',
-      runner: false,
     });
     expect(executions[0]?.id).toBeTruthy();
     expect(executions[1]).toEqual({
-      id: 'runner-id',
-      label: 'Start',
-      command: 'npm start',
+      id: 'build-id',
+      label: 'Build',
+      command: 'npm run build',
       workingDirectory: '',
-      runner: true,
     });
   });
 
-  it('rejects a pipeline without a runner', () => {
-    expect(() => normalizeExecutions([{ command: 'npm ci' }])).toThrow(/runner/i);
-  });
-
-  it('rejects more than one runner', () => {
-    expect(() =>
-      normalizeExecutions([
-        { command: 'npm ci', runner: true },
-        { command: 'npm start', runner: true },
-      ]),
-    ).toThrow(/only one/i);
-  });
-
   it('rejects empty commands and shell metacharacters', () => {
-    expect(() => normalizeExecutions([{ command: '   ', runner: true }])).toThrow(
+    expect(() => normalizeExecutions([{ command: '   ' }])).toThrow(
       /needs a command/i,
     );
     expect(() =>
-      normalizeExecutions([{ command: 'npm ci && npm run build', runner: true }]),
+      normalizeExecutions([{ command: 'npm ci && npm run build' }]),
     ).toThrow(/metacharacters/i);
   });
 
   it('round-trips a pipeline through storage', () => {
     const executions = normalizeExecutions([
       { command: 'node setup.js' },
-      { label: 'Runner', command: 'node server.js', runner: true },
+      { label: 'Build', command: 'npm run build' },
     ]);
     expect(parseExecutions(serializeExecutions(executions))).toEqual(executions);
+    expect(parseExecutions('[]')).toEqual([]);
+    expect(parseExecutions('')).toEqual([]);
   });
 
   it('normalizes working directories and rejects escapes', () => {
     const [execution] = normalizeExecutions([
-      { command: 'npm ci', workingDirectory: 'packages/api/', runner: true },
+      { command: 'npm ci', workingDirectory: 'packages/api/' },
     ]);
     expect(execution?.workingDirectory).toBe('packages/api');
 
     expect(() =>
-      normalizeExecutions([{ command: 'npm ci', workingDirectory: '../outside', runner: true }]),
+      normalizeExecutions([{ command: 'npm ci', workingDirectory: '../outside' }]),
     ).toThrow(/leave/i);
     expect(() =>
-      normalizeExecutions([{ command: 'npm ci', workingDirectory: '/tmp', runner: true }]),
+      normalizeExecutions([{ command: 'npm ci', workingDirectory: '/tmp' }]),
     ).toThrow(/relative/i);
   });
 
@@ -102,11 +92,13 @@ describe('project executions', () => {
     );
   });
 
-  it('returns the configured runner and fails when it is missing', () => {
-    const executions = normalizeExecutions([
-      { command: 'node setup.js' },
-      { label: 'Runner', command: 'node server.js', runner: true },
-    ]);
+  it('returns the legacy runner when present and fails when missing', () => {
+    const executions = parseExecutions(
+      JSON.stringify([
+        { id: 'setup', label: 'Setup', command: 'node setup.js', workingDirectory: '' },
+        { id: 'run', label: 'Runner', command: 'node server.js', workingDirectory: '', runner: true },
+      ]),
+    );
     expect(requireRunnerExecution(executions).command).toBe('node server.js');
 
     expect(() =>
@@ -116,7 +108,6 @@ describe('project executions', () => {
           label: 'One',
           command: 'node setup.js',
           workingDirectory: '',
-          runner: false,
         },
       ]),
     ).toThrow(/no runner/i);
@@ -124,7 +115,7 @@ describe('project executions', () => {
 
   it('rejects malformed stored pipelines', () => {
     expect(() => parseExecutions('not json')).toThrow(/valid json/i);
-    expect(() => parseExecutions('[]')).toThrow(/empty or malformed/i);
+    expect(() => parseExecutions('{}')).toThrow(/empty or malformed/i);
   });
 });
 

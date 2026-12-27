@@ -13,6 +13,7 @@ import { logger } from './lib/logger.js';
 import { AppError, ValidationError, errorMessage } from './lib/errors.js';
 import { closeDatabase, pingDatabase } from './db/client.js';
 import { runMigrations } from './db/migrate.js';
+import { migrateLegacyProjectRunners } from './db/legacy-runner-migration.js';
 import { AuthService } from './modules/auth/auth.service.js';
 import { registerAuthRoutes } from './modules/auth/auth.routes.js';
 import { LogManager } from './modules/logs/log-manager.js';
@@ -59,6 +60,7 @@ export async function createApplication(): Promise<ServerManagerApplication> {
 
   await pingDatabase();
   if (config.autoMigrate) await runMigrations();
+  await migrateLegacyProjectRunners();
 
   const settingsService = new SettingsService();
   const settings = await settingsService.load();

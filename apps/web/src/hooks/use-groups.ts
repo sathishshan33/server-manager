@@ -124,13 +124,15 @@ export function useGroupLifecycleAction() {
     mutationFn: async ({
       id,
       action,
+      runnerSelections,
     }: {
       id: string;
       action: 'start' | 'stop' | 'restart';
+      runnerSelections?: Record<string, string[]>;
     }) => {
-      if (action === 'start') return api.groups.start(id);
+      if (action === 'start') return api.groups.start(id, runnerSelections);
       if (action === 'stop') return api.groups.stop(id);
-      return api.groups.restart(id);
+      return api.groups.restart(id, runnerSelections);
     },
     onSuccess: (res) => {
       void queryClient.invalidateQueries({ queryKey: ['projects'] });

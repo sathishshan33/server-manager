@@ -14,6 +14,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { ProjectDto, ProjectGroupDto } from '@server-manager/shared';
+import { GroupRunnerSelectDialog } from '@/components/groups/group-runner-select-dialog';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -83,6 +84,11 @@ export function GroupsPanel() {
   const [formDescription, setFormDescription] = React.useState('');
   const [formProjectIds, setFormProjectIds] = React.useState<string[]>([]);
   const [deleteTarget, setDeleteTarget] = React.useState<ProjectGroupDto | null>(null);
+  const [runnerDialogState, setRunnerDialogState] = React.useState<{
+    group: ProjectGroupDto;
+    projects: ProjectDto[];
+    action: 'start' | 'restart';
+  } | null>(null);
 
   const projectsById = React.useMemo(() => {
     const map = new Map<string, ProjectDto>();
@@ -130,6 +136,18 @@ export function GroupsPanel() {
     }
     setModalOpen(false);
     setEditingGroup(null);
+  };
+
+  const handleGroupAction = (group: ProjectGroupDto, action: 'start' | 'restart') => {
+    const members = group.projectIds
+      .map((id) => projectsById.get(id))
+      .filter((p): p is ProjectDto => Boolean(p));
+    const hasMultiRunner = members.some((p) => (p.runners?.length ?? 0) > 1);
+    if (hasMultiRunner) {
+      setRunnerDialogState({ group, projects: members, action });
+    } else {
+      lifecycleMutation.mutate({ id: group.id, action });
+    }
   };
 
   const anyMutating =
@@ -427,9 +445,7 @@ export function GroupsPanel() {
                             variant="outline"
                             className="h-7 px-2 text-[11px] text-success hover:text-success"
                             disabled={anyMutating || members.length === 0}
-                            onClick={() =>
-                              lifecycleMutation.mutate({ id: group.id, action: 'start' })
-                            }
+                            onClick={() => handleGroupAction(group, 'start')}
                             title="Start all in order"
                           >
                             <Play className="mr-1 h-3 w-3" />
@@ -440,9 +456,7 @@ export function GroupsPanel() {
                             variant="outline"
                             className="h-7 px-2 text-[11px]"
                             disabled={anyMutating || members.length === 0}
-                            onClick={() =>
-                              lifecycleMutation.mutate({ id: group.id, action: 'restart' })
-                            }
+                            onClick={() => handleGroupAction(group, 'restart')}
                             title="Restart all in order"
                           >
                             <RotateCw className="mr-1 h-3 w-3" />
@@ -672,6 +686,26 @@ export function GroupsPanel() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {runnerDialogState ? (
+        <GroupRunnerSelectDialog
+          group={runnerDialogState.group}
+          projects={runnerDialogState.projects}
+          action={runnerDialogState.action}
+          open={true}
+          isPending={lifecycleMutation.isPending}
+          onOpenChange={(open) => {
+            if (!open) setRunnerDialogState(null);
+          }}
+          onConfirm={(runnerSelections) => {
+            lifecycleMutation.mutate({
+              id: runnerDialogState.group.id,
+              action: runnerDialogState.action,
+              runnerSelections,
+            });
+          }}
+        />
+      ) : null}
     </div>
   );
 }

@@ -1,6 +1,12 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { stat } from 'node:fs/promises';
-import type { ProjectRuntime, ProjectStatus } from '@server-manager/shared';
+import type {
+  ProjectRunner,
+  ProjectRunnerActionItemResult,
+  ProjectRunnerRuntime,
+  ProjectRuntime,
+  ProjectStatus,
+} from '@server-manager/shared';
 import { actionQueue } from '../../lib/async-queue.js';
 import { safeChildEnv } from '../../lib/child-env.js';
 import { parseCommand } from '../../lib/command.js';
@@ -18,7 +24,8 @@ import {
 } from '../../lib/process-identity.js';
 import type { ProjectRow, ProcessSessionRow } from '../../db/schema.js';
 import { findProjectRow, listProjectRows, setDesiredState } from '../projects/projects.repository.js';
-import { parseExecutions, requireRunnerExecution, resolveExecutionCwd } from '../projects/executions.js';
+import { resolveExecutionCwd } from '../projects/executions.js';
+import { aggregateRunnerStatuses, parseRunners, selectRunners } from '../projects/runners.js';
 import {
   parseDependencies,
   sortProjectsByDependencies,
@@ -26,16 +33,21 @@ import {
 } from '../projects/dependencies.js';
 import { LogManager } from '../logs/log-manager.js';
 import {
-  countSessionsByProject,
+  countSessionsByProjectRunner,
   finishSession,
   getActiveSessions,
-  getLatestSession,
+  getLatestSessionForRunner,
   insertSession,
   setSessionRunning,
 } from './sessions.repository.js';
 
 export interface ProcessRuntimeInternal {
   projectId: string;
+  runnerId: string;
+  runnerLabel: string;
+  runnerCommand: string;
+  runnerWorkingDirectory: string;
+  runnerPort: number | null;
   status: ProjectStatus;
   pid: number | null;
   sessionId: string | null;
@@ -45,7 +57,6 @@ export interface ProcessRuntimeInternal {
   command: string | null;
   cpuPercent: number;
   memoryBytes: number;
-  diskBytes: number | null;
   processCount: number;
   restartCount: number;
   autoRestartAttempts: number;
@@ -61,15 +72,24 @@ export interface ProcessRuntimeInternal {
 
 export interface StartOptions {
   auto?: boolean;
-  restartOfManual?: boolean;
+  runnerIds?: string[];
 }
 
 const RUNNING_GRACE_MS = 750;
 const ADOPTION_POLL_MS = 2_000;
 
-function defaultRuntime(project: ProjectRow): ProcessRuntimeInternal {
+function runnerKey(projectId: string, runnerId: string): string {
+  return `${projectId}:${runnerId}`;
+}
+
+function defaultRunnerRuntime(project: ProjectRow, runner: ProjectRunner): ProcessRuntimeInternal {
   return {
     projectId: project.id,
+    runnerId: runner.id,
+    runnerLabel: runner.label,
+    runnerCommand: runner.command,
+    runnerWorkingDirectory: runner.workingDirectory,
+    runnerPort: runner.port,
     status: 'stopped',
     pid: null,
     sessionId: null,
@@ -79,7 +99,6 @@ function defaultRuntime(project: ProjectRow): ProcessRuntimeInternal {
     command: null,
     cpuPercent: 0,
     memoryBytes: 0,
-    diskBytes: null,
     processCount: 0,
     restartCount: 0,
     autoRestartAttempts: 0,
@@ -94,9 +113,14 @@ function defaultRuntime(project: ProjectRow): ProcessRuntimeInternal {
   };
 }
 
-export function toProjectRuntime(runtime: ProcessRuntimeInternal): ProjectRuntime {
+function toRunnerRuntimeDto(runtime: ProcessRuntimeInternal): ProjectRunnerRuntime {
   const active = runtime.status === 'running' || runtime.status === 'starting';
   return {
+    runnerId: runtime.runnerId,
+    label: runtime.runnerLabel,
+    command: runtime.runnerCommand,
+    workingDirectory: runtime.runnerWorkingDirectory,
+    port: runtime.runnerPort,
     status: runtime.status,
     pid: runtime.pid,
     sessionId: runtime.sessionId,
@@ -107,7 +131,6 @@ export function toProjectRuntime(runtime: ProcessRuntimeInternal): ProjectRuntim
         : null,
     cpuPercent: runtime.cpuPercent,
     memoryBytes: runtime.memoryBytes,
-    diskBytes: runtime.diskBytes,
     processCount: runtime.processCount,
     restartCount: runtime.restartCount,
     lastExitCode: runtime.lastExitCode,
@@ -116,8 +139,72 @@ export function toProjectRuntime(runtime: ProcessRuntimeInternal): ProjectRuntim
   };
 }
 
+function aggregateRuntime(
+  _projectId: string,
+  runners: ProcessRuntimeInternal[],
+  diskBytes: number | null,
+): ProjectRuntime {
+  if (runners.length === 0) {
+    return {
+      status: 'stopped',
+      pid: null,
+      sessionId: null,
+      startedAt: null,
+      uptimeSeconds: null,
+      cpuPercent: 0,
+      memoryBytes: 0,
+      diskBytes,
+      processCount: 0,
+      restartCount: 0,
+      lastExitCode: null,
+      lastExitSignal: null,
+      autoRestartScheduled: false,
+      runners: [],
+    };
+  }
+
+  const runnerDtos = runners.map(toRunnerRuntimeDto);
+  const status = aggregateRunnerStatuses(runners.map((r) => r.status));
+  const active = runners.filter((r) => r.status === 'running' || r.status === 'starting');
+  const primary = active[0] ?? runners[0]!;
+
+  let startedAt: Date | null = null;
+  for (const r of active) {
+    if (r.startedAt && (!startedAt || r.startedAt < startedAt)) {
+      startedAt = r.startedAt;
+    }
+  }
+
+  const cpuSum = runners.reduce((sum, r) => sum + r.cpuPercent, 0);
+  const memoryBytes = runners.reduce((sum, r) => sum + r.memoryBytes, 0);
+  const processCount = runners.reduce((sum, r) => sum + r.processCount, 0);
+  const restartCount = runners.reduce((sum, r) => sum + r.restartCount, 0);
+  const autoRestartScheduled = runners.some((r) => r.autoRestartScheduled);
+
+  return {
+    status,
+    pid: primary.pid,
+    sessionId: primary.sessionId,
+    startedAt: startedAt?.toISOString() ?? null,
+    uptimeSeconds:
+      active.length > 0 && startedAt
+        ? Math.max(0, Math.floor((Date.now() - startedAt.getTime()) / 1000))
+        : null,
+    cpuPercent: Math.min(100, Math.round(cpuSum * 10) / 10),
+    memoryBytes,
+    diskBytes,
+    processCount,
+    restartCount,
+    lastExitCode: primary.lastExitCode,
+    lastExitSignal: primary.lastExitSignal,
+    autoRestartScheduled,
+    runners: runnerDtos,
+  };
+}
+
 export class ProcessManager {
-  private runtimes = new Map<string, ProcessRuntimeInternal>();
+  private runtimes = new Map<string, Map<string, ProcessRuntimeInternal>>();
+  private diskUsage = new Map<string, number | null>();
   private projects = new Map<string, ProjectRow>();
   private restartTimers = new Map<string, NodeJS.Timeout>();
   private stableTimers = new Map<string, NodeJS.Timeout>();
@@ -133,42 +220,105 @@ export class ProcessManager {
     this.autoRestartEnabled = enabled;
   }
 
-  getRuntime(projectId: string): ProjectRuntime {
-    const runtime = this.runtimes.get(projectId);
-    if (!runtime) {
-      return {
-        status: 'stopped',
-        pid: null,
-        sessionId: null,
-        startedAt: null,
-        uptimeSeconds: null,
-        cpuPercent: 0,
-        memoryBytes: 0,
-        diskBytes: null,
-        processCount: 0,
-        restartCount: 0,
-        lastExitCode: null,
-        lastExitSignal: null,
-        autoRestartScheduled: false,
-      };
+  private ensureProjectRunners(project: ProjectRow): Map<string, ProcessRuntimeInternal> {
+    this.projects.set(project.id, project);
+    const configured = parseRunners(project.runners);
+    let projectMap = this.runtimes.get(project.id);
+    if (!projectMap) {
+      projectMap = new Map();
+      this.runtimes.set(project.id, projectMap);
     }
-    return toProjectRuntime(runtime);
+
+    const configuredIds = new Set(configured.map((r) => r.id));
+    for (const runner of configured) {
+      const existing = projectMap.get(runner.id);
+      if (existing) {
+        existing.projectName = project.name;
+        existing.runnerLabel = runner.label;
+        existing.runnerCommand = runner.command;
+        existing.runnerWorkingDirectory = runner.workingDirectory;
+        existing.runnerPort = runner.port;
+      } else {
+        projectMap.set(runner.id, defaultRunnerRuntime(project, runner));
+      }
+    }
+
+    // Remove stopped runners that were deleted from configuration.
+    for (const [id, runtime] of [...projectMap.entries()]) {
+      if (!configuredIds.has(id) && !runtime.pid && runtime.status === 'stopped') {
+        projectMap.delete(id);
+      }
+    }
+
+    return projectMap;
   }
 
-  getManagedRootPids(): Array<{ projectId: string; pid: number }> {
-    return [...this.runtimes.values()]
-      .filter(
-        (runtime) =>
+  private orderedRunners(projectId: string): ProcessRuntimeInternal[] {
+    const projectMap = this.runtimes.get(projectId);
+    if (!projectMap) return [];
+    const project = this.projects.get(projectId);
+    if (!project) return [...projectMap.values()];
+
+    const configured = parseRunners(project.runners);
+    const ordered: ProcessRuntimeInternal[] = [];
+    const seen = new Set<string>();
+    for (const runner of configured) {
+      const rt = projectMap.get(runner.id);
+      if (rt) {
+        ordered.push(rt);
+        seen.add(runner.id);
+      }
+    }
+    for (const [id, rt] of projectMap.entries()) {
+      if (!seen.has(id)) ordered.push(rt);
+    }
+    return ordered;
+  }
+
+  getRuntime(projectId: string): ProjectRuntime {
+    const project = this.projects.get(projectId);
+    if (project) {
+      this.ensureProjectRunners(project);
+    }
+    return aggregateRuntime(
+      projectId,
+      this.orderedRunners(projectId),
+      this.diskUsage.get(projectId) ?? null,
+    );
+  }
+
+  syncProjectConfig(project: ProjectRow): void {
+    this.ensureProjectRunners(project);
+    this.emitRuntime(project.id);
+  }
+
+  getManagedRootPids(): Array<{ projectId: string; runnerId: string; pid: number }> {
+    const result: Array<{ projectId: string; runnerId: string; pid: number }> = [];
+    for (const projectMap of this.runtimes.values()) {
+      for (const runtime of projectMap.values()) {
+        if (
           runtime.pid &&
           (runtime.status === 'running' ||
             runtime.status === 'starting' ||
-            runtime.status === 'stopping'),
-      )
-      .map((runtime) => ({ projectId: runtime.projectId, pid: runtime.pid as number }));
+            runtime.status === 'stopping')
+        ) {
+          result.push({
+            projectId: runtime.projectId,
+            runnerId: runtime.runnerId,
+            pid: runtime.pid,
+          });
+        }
+      }
+    }
+    return result;
   }
 
   getInternalRuntimes(): ProcessRuntimeInternal[] {
-    return [...this.runtimes.values()];
+    const all: ProcessRuntimeInternal[] = [];
+    for (const projectMap of this.runtimes.values()) {
+      for (const rt of projectMap.values()) all.push(rt);
+    }
+    return all;
   }
 
   async initialize(projects: ProjectRow[]): Promise<void> {
@@ -176,31 +326,33 @@ export class ProcessManager {
     const active = await getActiveSessions();
     let launchCounts = new Map<string, number>();
     try {
-      launchCounts = await countSessionsByProject();
+      launchCounts = await countSessionsByProjectRunner();
     } catch (error) {
       logger.warn({ err: error }, 'could not load process launch counts');
     }
+
     for (const project of projects) {
-      this.runtimes.set(project.id, defaultRuntime(project));
-      try {
-        const latest = await getLatestSession(project.id);
-        if (latest) {
-          const runtime = this.runtimes.get(project.id);
-          if (runtime) {
+      const projectMap = this.ensureProjectRunners(project);
+      for (const runtime of projectMap.values()) {
+        try {
+          const latest = await getLatestSessionForRunner(project.id, runtime.runnerId);
+          if (latest) {
             runtime.lastExitCode = latest.exitCode;
             runtime.lastExitSignal = latest.exitSignal;
-            // The first launch is not a restart; every later session is.
-            runtime.restartCount = Math.max(0, (launchCounts.get(project.id) ?? 1) - 1);
+            const key = runnerKey(project.id, runtime.runnerId);
+            runtime.restartCount = Math.max(0, (launchCounts.get(key) ?? 1) - 1);
           }
+        } catch (error) {
+          logger.warn(
+            { err: error, projectId: project.id, runnerId: runtime.runnerId },
+            'could not load latest session',
+          );
         }
-      } catch (error) {
-        logger.warn({ err: error, projectId: project.id }, 'could not load latest session');
       }
     }
 
-    // First, recover verified processes and reject PID reuse.
-    const adoptedProjects = new Set<string>();
-    const unsafeProjects = new Set<string>();
+    const adoptedRunners = new Set<string>();
+    const unsafeRunners = new Set<string>();
     for (const session of active) {
       const project = this.projects.get(session.projectId);
       if (!project) {
@@ -212,7 +364,24 @@ export class ProcessManager {
         });
         continue;
       }
-      if (adoptedProjects.has(project.id) || unsafeProjects.has(project.id)) {
+
+      const configuredRunners = parseRunners(project.runners);
+      const targetRunner =
+        (session.runnerId ? configuredRunners.find((r) => r.id === session.runnerId) : undefined) ??
+        configuredRunners[0];
+
+      if (!targetRunner) {
+        await finishSession(session.id, {
+          status: 'lost',
+          stoppedAt: new Date(),
+          exitCode: null,
+          exitSignal: null,
+        });
+        continue;
+      }
+
+      const key = runnerKey(project.id, targetRunner.id);
+      if (adoptedRunners.has(key) || unsafeRunners.has(key)) {
         await finishSession(session.id, {
           status: 'lost',
           stoppedAt: new Date(),
@@ -230,8 +399,8 @@ export class ProcessManager {
       });
 
       if (verified.verified && project.desiredState === 'running') {
-        await this.adoptSession(project, session);
-        adoptedProjects.add(project.id);
+        await this.adoptSession(project, targetRunner, session);
+        adoptedRunners.add(key);
       } else if (verified.verified && project.desiredState === 'stopped') {
         await this.stopVerifiedSession(project, session);
       } else {
@@ -242,42 +411,36 @@ export class ProcessManager {
           exitSignal: null,
         });
         if (verified.alive) {
-          unsafeProjects.add(project.id);
-          const runtime = this.runtimes.get(project.id);
+          unsafeRunners.add(key);
+          const runtime = this.runtimes.get(project.id)?.get(targetRunner.id);
           if (runtime) runtime.status = 'crashed';
           logger.warn(
-            { projectId: project.id, pid: session.pid, reason: verified.reason },
+            { projectId: project.id, runnerId: targetRunner.id, pid: session.pid, reason: verified.reason },
             'refusing to adopt an unverified process; suppressing automatic start',
           );
         }
       }
     }
 
-    // Start everything whose desired state is running but which was not adopted,
-    // ordered so project dependencies start before their dependents.
+    // Restore desired-running projects that were not already adopted.
     for (const project of sortProjectsByDependencies(projects)) {
-      if (
-        project.desiredState !== 'running' ||
-        adoptedProjects.has(project.id) ||
-        unsafeProjects.has(project.id)
-      ) {
-        continue;
-      }
+      if (project.desiredState !== 'running') continue;
+      const configuredRunners = parseRunners(project.runners);
+      const missingRunnerIds = configuredRunners
+        .filter((runner) => {
+          const key = runnerKey(project.id, runner.id);
+          return !adoptedRunners.has(key) && !unsafeRunners.has(key);
+        })
+        .map((r) => r.id);
+
+      if (missingRunnerIds.length === 0) continue;
+
       try {
-        await actionQueue.run(() => this.startInternal(project, { auto: false }));
-      } catch (error) {
-        const runtime = this.runtimes.get(project.id);
-        if (runtime) {
-          runtime.status = 'crashed';
-          runtime.autoRestartScheduled = false;
-          this.emitRuntime(project.id);
-        }
-        await this.logs.recordSystem(
-          project.id,
-          null,
-          `Recovery failed to start ${project.name}: ${errorMessage(error)}`,
+        await actionQueue.run(() =>
+          this.startProjectRunnersInternal(project, { auto: false, runnerIds: missingRunnerIds }),
         );
-        logger.error({ err: error, projectId: project.id }, 'failed to restore project');
+      } catch (error) {
+        logger.error({ err: error, projectId: project.id }, 'failed to restore project runners');
       }
     }
 
@@ -288,12 +451,16 @@ export class ProcessManager {
     this.adoptionTimer.unref();
     for (const project of projects) this.emitRuntime(project.id);
     logger.info(
-      { projects: projects.length, adopted: adoptedProjects.size },
+      { projects: projects.length, adoptedRunners: adoptedRunners.size },
       'process supervisor initialized',
     );
   }
 
-  private async adoptSession(project: ProjectRow, session: ProcessSessionRow): Promise<void> {
+  private async adoptSession(
+    project: ProjectRow,
+    runner: ProjectRunner,
+    session: ProcessSessionRow,
+  ): Promise<void> {
     let environment: Record<string, string> = {};
     try {
       environment = decryptJson(project.environmentVariables);
@@ -301,7 +468,8 @@ export class ProcessManager {
       logger.error({ err: error, projectId: project.id }, 'failed to decrypt env for adoption');
     }
     this.logs.configureProject(project.id, environment);
-    const runtime = this.runtimes.get(project.id) ?? defaultRuntime(project);
+    const projectMap = this.ensureProjectRunners(project);
+    const runtime = projectMap.get(runner.id) ?? defaultRunnerRuntime(project, runner);
     runtime.status = 'running';
     runtime.pid = session.pid;
     runtime.sessionId = session.id;
@@ -313,19 +481,26 @@ export class ProcessManager {
     runtime.manualStop = false;
     runtime.sessionFinalized = false;
     runtime.autoRestartScheduled = false;
-    this.runtimes.set(project.id, runtime);
+    projectMap.set(runner.id, runtime);
+
     await this.logs.startTailing({
       projectId: project.id,
       sessionId: session.id,
       sessionUuid: session.sessionUuid,
+      runnerId: runner.id,
+      runnerLabel: runner.label,
       from: 'end',
     });
     await this.logs.recordSystem(
       project.id,
       session.id,
-      `Adopted existing process PID ${session.pid} after daemon restart (identity verified).`,
+      `Adopted existing runner "${runner.label}" PID ${session.pid} after daemon restart (identity verified).`,
+      { id: runner.id, label: runner.label },
     );
-    logger.info({ projectId: project.id, pid: session.pid }, 'adopted running process');
+    logger.info(
+      { projectId: project.id, runnerId: runner.id, pid: session.pid },
+      'adopted running runner process',
+    );
     this.emitRuntime(project.id);
   }
 
@@ -367,39 +542,86 @@ export class ProcessManager {
     );
   }
 
-  async start(projectId: string): Promise<ProjectRuntime> {
+  async start(
+    projectId: string,
+    runnerIds?: string[],
+  ): Promise<{ runtime: ProjectRuntime; results: ProjectRunnerActionItemResult[] }> {
     return actionQueue.run(async () => {
       const project = await findProjectRow(projectId);
       if (!project) throw new AppError('Project not found', { statusCode: 404, code: 'not_found' });
       await setDesiredState(projectId, 'running');
-      await this.startInternal(project, { auto: false });
-      return this.getRuntime(projectId);
+      const results = await this.startProjectRunnersInternal(project, {
+        auto: false,
+        runnerIds,
+      });
+      return { runtime: this.getRuntime(projectId), results };
     });
   }
 
-  async startAuto(projectId: string): Promise<void> {
+  async startAuto(projectId: string, runnerId: string): Promise<void> {
     await actionQueue.run(async () => {
       const project = await findProjectRow(projectId);
       if (!project || project.desiredState !== 'running') return;
-      await this.startInternal(project, { auto: true });
+      const runner = parseRunners(project.runners).find((r) => r.id === runnerId);
+      if (!runner) return;
+      await this.startRunnerInternal(project, runner, { auto: true });
     });
   }
 
-  private async startInternal(project: ProjectRow, options: StartOptions): Promise<void> {
-    const existing = this.runtimes.get(project.id);
+  private async startProjectRunnersInternal(
+    project: ProjectRow,
+    options: StartOptions,
+  ): Promise<ProjectRunnerActionItemResult[]> {
+    this.ensureProjectRunners(project);
+    const configured = parseRunners(project.runners);
+    const selected = selectRunners(configured, options.runnerIds, project.name);
+    const results: ProjectRunnerActionItemResult[] = [];
+
+    for (const runner of selected) {
+      try {
+        await this.startRunnerInternal(project, runner, { auto: options.auto });
+        results.push({ runnerId: runner.id, label: runner.label, status: 'ok' });
+      } catch (error) {
+        const message = errorMessage(error);
+        results.push({
+          runnerId: runner.id,
+          label: runner.label,
+          status: 'error',
+          error: message,
+        });
+        logger.error(
+          { err: error, projectId: project.id, runnerId: runner.id, runnerLabel: runner.label },
+          'failed to start runner',
+        );
+      }
+    }
+
+    return results;
+  }
+
+  private async startRunnerInternal(
+    project: ProjectRow,
+    runner: ProjectRunner,
+    options: { auto?: boolean },
+  ): Promise<void> {
+    const projectMap = this.ensureProjectRunners(project);
+    const existing = projectMap.get(runner.id);
     if (
       existing &&
       (existing.status === 'running' || existing.status === 'starting') &&
       existing.pid &&
       isPidAlive(existing.pid)
     ) {
-      throw new ConflictError(`${project.name} already has a running managed process`);
+      throw new ConflictError(`Runner "${runner.label}" is already running`);
     }
 
-    const runtime = existing ?? defaultRuntime(project);
-    this.runtimes.set(project.id, runtime);
-    this.projects.set(project.id, project);
+    const runtime = existing ?? defaultRunnerRuntime(project, runner);
+    projectMap.set(runner.id, runtime);
     runtime.projectName = project.name;
+    runtime.runnerLabel = runner.label;
+    runtime.runnerCommand = runner.command;
+    runtime.runnerWorkingDirectory = runner.workingDirectory;
+    runtime.runnerPort = runner.port;
     runtime.manualStop = false;
     runtime.sessionFinalized = false;
     runtime.autoRestartScheduled = false;
@@ -422,9 +644,8 @@ export class ProcessManager {
       );
     });
 
-    const runner = requireRunnerExecution(parseExecutions(project.executions), project.name);
     const cwd = await resolveExecutionCwd(project.installDirectory, runner.workingDirectory);
-    const parsed = parseCommand(runner.command, `Runner execution "${runner.label}"`);
+    const parsed = parseCommand(runner.command, `Runner "${runner.label}"`);
     let environment: Record<string, string>;
     try {
       environment = decryptJson(project.environmentVariables);
@@ -439,14 +660,12 @@ export class ProcessManager {
       try {
         const waited = await waitForProjectDependencies(dependencies, {
           getProjectState: (depProjectId) => {
-            const depRuntime = this.runtimes.get(depProjectId);
+            const depRuntime = this.getRuntime(depProjectId);
             const depProject = this.projects.get(depProjectId);
-            if (!depRuntime && !depProject) {
-              return null;
-            }
+            if (!depProject && depRuntime.runners.length === 0) return null;
             return {
-              name: depProject?.name ?? depRuntime?.projectName ?? depProjectId,
-              status: depRuntime?.status ?? 'stopped',
+              name: depProject?.name ?? depProjectId,
+              status: depRuntime.status,
             };
           },
           onWaiting: async (pending) => {
@@ -457,11 +676,18 @@ export class ProcessManager {
               project.id,
               null,
               `Waiting for dependencies: ${pending.join(', ')}`,
+              { id: runner.id, label: runner.label },
             );
           },
         });
         if (waited) {
-          await logsSystemSafely(this.logs, project.id, null, 'All dependencies are active');
+          await logsSystemSafely(
+            this.logs,
+            project.id,
+            null,
+            'All dependencies are active',
+            { id: runner.id, label: runner.label },
+          );
         }
       } catch (error) {
         runtime.status = previousStatus === 'starting' ? 'stopped' : previousStatus;
@@ -472,6 +698,7 @@ export class ProcessManager {
           project.id,
           null,
           `Dependency check failed: ${message}`,
+          { id: runner.id, label: runner.label },
         );
         throw new ConflictError(message);
       }
@@ -500,7 +727,10 @@ export class ProcessManager {
         cwd,
         env: safeChildEnv({
           ...environment,
+          ...(runner.port ? { PORT: String(runner.port) } : {}),
           SERVER_MANAGER_PROJECT_ID: project.id,
+          SERVER_MANAGER_RUNNER_ID: runner.id,
+          SERVER_MANAGER_RUNNER_LABEL: runner.label,
           SERVER_MANAGER_SESSION_ID: sessionUuid,
         }),
         detached: true,
@@ -517,7 +747,6 @@ export class ProcessManager {
         code: 'spawn_failed',
       });
     } finally {
-      // The child inherited duplicates; close the parent copies.
       setImmediate(() => this.logs.closeDescriptors([stdoutFd, stderrFd]));
     }
 
@@ -543,9 +772,10 @@ export class ProcessManager {
       await this.logs.recordSystem(
         project.id,
         null,
-        `Failed to start ${parsed.raw}: ${spawnResult.error.message}`,
+        `Failed to start runner "${runner.label}": ${spawnResult.error.message}`,
+        { id: runner.id, label: runner.label },
       );
-      throw new AppError(`Failed to start application: ${spawnResult.error.message}`, {
+      throw new AppError(`Failed to start runner "${runner.label}": ${spawnResult.error.message}`, {
         statusCode: 500,
         code: 'spawn_failed',
       });
@@ -557,7 +787,7 @@ export class ProcessManager {
       runtime.status = 'crashed';
       runtime.sessionFinalized = true;
       this.emitRuntime(project.id);
-      throw new AppError('The application did not provide a PID', {
+      throw new AppError('The runner did not provide a PID', {
         statusCode: 500,
         code: 'spawn_failed',
       });
@@ -579,6 +809,7 @@ export class ProcessManager {
       await insertSession({
         id: sessionId,
         projectId: project.id,
+        runnerId: runner.id,
         pid,
         processStartTime,
         command: parsed.raw,
@@ -597,27 +828,37 @@ export class ProcessManager {
           },
           'SIGTERM',
         ).catch(() => undefined);
-      } else if (child) {
+      } else {
         child.kill('SIGTERM');
       }
       this.logs.closeDescriptors([stdoutFd, stderrFd]);
       throw new AppError(
-        `Application database session could not be recorded: ${errorMessage(error)}`,
+        `Runner database session could not be recorded: ${errorMessage(error)}`,
         { statusCode: 500, code: 'session_persist_failed' },
       );
     }
 
     child.once('exit', (code, signal) => {
-      void this.onExit(project.id, sessionUuid, sessionId, code, signal);
+      void this.onExit(project.id, runner.id, sessionUuid, sessionId, code, signal);
     });
     child.once('error', (error) => {
-      logger.error({ err: error, projectId: project.id, pid }, 'managed process emitted error');
+      logger.error(
+        { err: error, projectId: project.id, runnerId: runner.id, pid },
+        'managed runner process emitted error',
+      );
     });
-    // 'exit' may have fired between spawn and listener attachment.
+
     if (child.exitCode !== null || child.signalCode !== null) {
-      await this.onExit(project.id, sessionUuid, sessionId, child.exitCode, child.signalCode);
+      await this.onExit(
+        project.id,
+        runner.id,
+        sessionUuid,
+        sessionId,
+        child.exitCode,
+        child.signalCode,
+      );
       throw new AppError(
-        `${project.name} exited during startup with ${
+        `Runner "${runner.label}" exited during startup with ${
           child.exitCode !== null ? `code ${child.exitCode}` : `signal ${child.signalCode}`
         }`,
         { statusCode: 500, code: 'startup_exited' },
@@ -628,19 +869,22 @@ export class ProcessManager {
       projectId: project.id,
       sessionId,
       sessionUuid,
+      runnerId: runner.id,
+      runnerLabel: runner.label,
       from: 'start',
     });
     await this.logs.recordSystem(
       project.id,
       sessionId,
-      `${options.auto ? 'Restarted' : 'Started'} ${project.name} with PID ${pid}: ${parsed.raw}`,
+      `${options.auto ? 'Restarted' : 'Started'} runner "${runner.label}" with PID ${pid}: ${parsed.raw}`,
+      { id: runner.id, label: runner.label },
     );
     this.emitRuntime(project.id);
 
     await new Promise((resolve) => setTimeout(resolve, RUNNING_GRACE_MS));
     if (child.exitCode !== null || child.signalCode !== null) {
       throw new AppError(
-        `${project.name} exited during startup with ${
+        `Runner "${runner.label}" exited during startup with ${
           child.exitCode !== null ? `code ${child.exitCode}` : `signal ${child.signalCode}`
         }`,
         { statusCode: 500, code: 'startup_exited' },
@@ -650,60 +894,94 @@ export class ProcessManager {
     if (runtime.sessionUuid !== sessionUuid) return;
     runtime.status = 'running';
     await setSessionRunning(sessionId).catch((error: unknown) => {
-      logger.warn({ err: error, projectId: project.id }, 'failed to mark session running');
+      logger.warn(
+        { err: error, projectId: project.id, runnerId: runner.id },
+        'failed to mark runner session running',
+      );
     });
     await logsSystemSafely(
       this.logs,
       project.id,
       sessionId,
-      `${project.name} is running (PID ${pid}).`,
+      `Runner "${runner.label}" is running (PID ${pid}).`,
+      { id: runner.id, label: runner.label },
     );
     this.emitRuntime(project.id);
 
+    const key = runnerKey(project.id, runner.id);
+    this.clearStableTimer(key);
     const stableTimer = setTimeout(() => {
-      const current = this.runtimes.get(project.id);
+      const current = this.runtimes.get(project.id)?.get(runner.id);
       if (current?.sessionUuid === sessionUuid) {
         current.autoRestartAttempts = 0;
         this.emitRuntime(project.id);
       }
     }, 5 * 60_000);
     stableTimer.unref();
-    this.stableTimers.set(project.id, stableTimer);
+    this.stableTimers.set(key, stableTimer);
   }
 
-  async stop(projectId: string, reason = 'Stopped by user'): Promise<ProjectRuntime> {
+  async stop(
+    projectId: string,
+    options?: { runnerIds?: string[]; reason?: string },
+  ): Promise<ProjectRuntime> {
     return actionQueue.run(async () => {
       const project = await findProjectRow(projectId);
       if (!project) throw new AppError('Project not found', { statusCode: 404, code: 'not_found' });
-      await setDesiredState(projectId, 'stopped');
-      await this.stopInternal(project, { manual: true, reason, preserveDesiredState: false });
+      const projectMap = this.ensureProjectRunners(project);
+      const targets =
+        options?.runnerIds && options.runnerIds.length > 0
+          ? options.runnerIds
+              .map((id) => projectMap.get(id))
+              .filter((r): r is ProcessRuntimeInternal => Boolean(r))
+          : this.orderedRunners(projectId);
+
+      for (const runtime of targets) {
+        await this.stopRunnerInternal(project, runtime, {
+          manual: true,
+          reason: options?.reason ?? `Runner "${runtime.runnerLabel}" stopped by user.`,
+          preserveDesiredState: Boolean(options?.runnerIds && options.runnerIds.length > 0),
+        });
+      }
+
+      const anyStillRunning = this.orderedRunners(projectId).some(
+        (r) => r.status === 'running' || r.status === 'starting',
+      );
+      if (!anyStillRunning) {
+        await setDesiredState(projectId, 'stopped');
+      }
+
       return this.getRuntime(projectId);
     });
   }
 
-  /** Stop without changing desired state. Used by deployment. */
+  /** Stop all runners without changing desired state. Used by deployment. */
   async stopForDeploy(project: ProjectRow, reason: string): Promise<void> {
-    await actionQueue.run(() =>
-      this.stopInternal(project, { manual: true, reason, preserveDesiredState: true }),
-    );
+    await actionQueue.run(async () => {
+      this.ensureProjectRunners(project);
+      for (const runtime of this.orderedRunners(project.id)) {
+        await this.stopRunnerInternal(project, runtime, {
+          manual: true,
+          reason,
+          preserveDesiredState: true,
+        });
+      }
+    });
   }
 
-  private async stopInternal(
+  private async stopRunnerInternal(
     project: ProjectRow,
+    runtime: ProcessRuntimeInternal,
     options: { manual: boolean; reason: string; preserveDesiredState: boolean },
   ): Promise<void> {
-    const runtime = this.runtimes.get(project.id) ?? defaultRuntime(project);
-    this.runtimes.set(project.id, runtime);
-    const timer = this.restartTimers.get(project.id);
+    const key = runnerKey(project.id, runtime.runnerId);
+    const timer = this.restartTimers.get(key);
     if (timer) {
       clearTimeout(timer);
-      this.restartTimers.delete(project.id);
+      this.restartTimers.delete(key);
     }
+    this.clearStableTimer(key);
     runtime.autoRestartScheduled = false;
-
-    if (!options.preserveDesiredState) {
-      await setDesiredState(project.id, 'stopped');
-    }
 
     if (!runtime.pid || !isPidAlive(runtime.pid)) {
       runtime.status = 'stopped';
@@ -734,7 +1012,10 @@ export class ProcessManager {
     runtime.status = 'stopping';
     runtime.autoRestartScheduled = false;
     this.emitRuntime(project.id);
-    await this.logs.recordSystem(project.id, runtime.sessionId, options.reason);
+    await this.logs.recordSystem(project.id, runtime.sessionId, options.reason, {
+      id: runtime.runnerId,
+      label: runtime.runnerLabel,
+    });
 
     const expected = {
       pid: runtime.pid,
@@ -749,7 +1030,7 @@ export class ProcessManager {
       termSent = result.sent;
       if (!result.sent) {
         logger.warn(
-          { projectId: project.id, pid: runtime.pid, reason: result.reason },
+          { projectId: project.id, runnerId: runtime.runnerId, pid: runtime.pid, reason: result.reason },
           'refusing to SIGTERM unverified process',
         );
       }
@@ -764,7 +1045,8 @@ export class ProcessManager {
         await this.logs.recordSystem(
           project.id,
           runtime.sessionId,
-          `Process did not exit after ${project.stopTimeoutMs}ms; sending SIGKILL.`,
+          `Runner "${runtime.runnerLabel}" did not exit after ${project.stopTimeoutMs}ms; sending SIGKILL.`,
+          { id: runtime.runnerId, label: runtime.runnerLabel },
         );
         if (isLinux) {
           const result = await signalVerifiedProcess(
@@ -787,12 +1069,11 @@ export class ProcessManager {
         runtime.status = 'crashed';
         this.emitRuntime(project.id);
         throw new AppError(
-          `Process ${runtime.pid} did not exit after SIGKILL. Refusing to pretend it stopped.`,
+          `Runner "${runtime.runnerLabel}" (PID ${runtime.pid}) did not exit after SIGKILL.`,
           { statusCode: 500, code: 'stop_failed' },
         );
       }
     } else if (isLinux) {
-      // No verified signal was sent. Verify whether it disappeared naturally.
       if (isPidAlive(runtime.pid)) {
         runtime.status = 'crashed';
         this.emitRuntime(project.id);
@@ -812,7 +1093,7 @@ export class ProcessManager {
       });
       runtime.sessionFinalized = true;
     }
-    runtime.status = options.preserveDesiredState ? 'stopped' : 'stopped';
+    runtime.status = 'stopped';
     runtime.pid = null;
     runtime.child = null;
     runtime.adopted = false;
@@ -824,39 +1105,67 @@ export class ProcessManager {
     runtime.memoryBytes = 0;
     runtime.processCount = 0;
     this.emitRuntime(project.id);
-    await this.logs.recordSystem(project.id, null, `${project.name} stopped.`);
-  }
-
-  async restart(projectId: string): Promise<ProjectRuntime> {
-    return actionQueue.run(async () => {
-      const project = await findProjectRow(projectId);
-      if (!project) throw new AppError('Project not found', { statusCode: 404, code: 'not_found' });
-      await setDesiredState(project.id, 'running');
-      await this.stopInternal(project, {
-        manual: true,
-        reason: 'Restarting application…',
-        preserveDesiredState: true,
-      });
-      const runtime = this.runtimes.get(project.id);
-      if (runtime) {
-        runtime.restartCount += 1;
-        runtime.autoRestartAttempts = 0;
-        runtime.manualStop = false;
-      }
-      await this.startInternal({ ...project, desiredState: 'running' }, { auto: false });
-      return this.getRuntime(projectId);
+    await this.logs.recordSystem(project.id, null, `Runner "${runtime.runnerLabel}" stopped.`, {
+      id: runtime.runnerId,
+      label: runtime.runnerLabel,
     });
   }
 
-  async killProcess(projectId: string): Promise<ProjectRuntime> {
-    return this.stop(projectId, 'Application process deleted by user; project configuration kept.');
+  async restart(
+    projectId: string,
+    runnerIds?: string[],
+  ): Promise<{ runtime: ProjectRuntime; results: ProjectRunnerActionItemResult[] }> {
+    return actionQueue.run(async () => {
+      const project = await findProjectRow(projectId);
+      if (!project) throw new AppError('Project not found', { statusCode: 404, code: 'not_found' });
+      const projectMap = this.ensureProjectRunners(project);
+      const configured = parseRunners(project.runners);
+
+      let targetIds: string[];
+      if (runnerIds && runnerIds.length > 0) {
+        targetIds = runnerIds;
+      } else {
+        const activeIds = this.orderedRunners(projectId)
+          .filter((r) => r.status === 'running' || r.status === 'starting')
+          .map((r) => r.runnerId);
+        targetIds = activeIds.length > 0 ? activeIds : configured.map((r) => r.id);
+      }
+
+      await setDesiredState(project.id, 'running');
+      for (const id of targetIds) {
+        const rt = projectMap.get(id);
+        if (!rt) continue;
+        await this.stopRunnerInternal(project, rt, {
+          manual: true,
+          reason: `Restarting runner "${rt.runnerLabel}"…`,
+          preserveDesiredState: true,
+        });
+        rt.restartCount += 1;
+        rt.autoRestartAttempts = 0;
+        rt.manualStop = false;
+      }
+
+      const results = await this.startProjectRunnersInternal(
+        { ...project, desiredState: 'running' },
+        { auto: false, runnerIds: targetIds },
+      );
+      return { runtime: this.getRuntime(projectId), results };
+    });
+  }
+
+  async killProcess(projectId: string, runnerIds?: string[]): Promise<ProjectRuntime> {
+    return this.stop(projectId, {
+      runnerIds,
+      reason: 'Runner process stopped by user; project configuration kept.',
+    });
   }
 
   updateMetrics(
     projectId: string,
+    runnerId: string,
     metrics: { cpuPercent: number; memoryBytes: number; processCount: number },
   ): void {
-    const runtime = this.runtimes.get(projectId);
+    const runtime = this.runtimes.get(projectId)?.get(runnerId);
     if (!runtime) return;
     runtime.cpuPercent = metrics.cpuPercent;
     runtime.memoryBytes = metrics.memoryBytes;
@@ -864,25 +1173,24 @@ export class ProcessManager {
   }
 
   updateDiskUsage(projectId: string, diskBytes: number | null): void {
-    const runtime = this.runtimes.get(projectId);
-    if (!runtime) return;
-    runtime.diskBytes = diskBytes;
+    this.diskUsage.set(projectId, diskBytes);
   }
 
   private async onExit(
     projectId: string,
+    runnerId: string,
     sessionUuid: string,
     sessionId: string,
     code: number | null,
     signal: NodeJS.Signals | null,
   ): Promise<void> {
-    const runtime = this.runtimes.get(projectId);
+    const runtime = this.runtimes.get(projectId)?.get(runnerId);
     if (!runtime || runtime.sessionUuid !== sessionUuid) return;
     const wasManual = runtime.manualStop;
     runtime.child = null;
     runtime.lastExitCode = code;
     runtime.lastExitSignal = signal;
-    this.clearStableTimer(projectId);
+    this.clearStableTimer(runnerKey(projectId, runnerId));
 
     await this.logs.stopTailing(sessionId);
     if (!runtime.sessionFinalized) {
@@ -892,7 +1200,7 @@ export class ProcessManager {
         exitCode: code,
         exitSignal: signal,
       }).catch((error: unknown) =>
-        logger.error({ err: error, projectId }, 'failed to finalize process session'),
+        logger.error({ err: error, projectId, runnerId }, 'failed to finalize process session'),
       );
       runtime.sessionFinalized = true;
     }
@@ -912,22 +1220,24 @@ export class ProcessManager {
     await this.logs.recordSystem(
       projectId,
       null,
-      `${runtime.projectName} exited unexpectedly with ${
+      `Runner "${runtime.runnerLabel}" exited unexpectedly with ${
         code !== null ? `code ${code}` : `signal ${signal}`
       }.`,
+      { id: runtime.runnerId, label: runtime.runnerLabel },
     );
 
     const project = await findProjectRow(projectId).catch(() => null);
     if (!project) return;
-    await this.maybeScheduleRestart(project, code, signal);
+    await this.maybeScheduleRestart(project, runnerId, code, signal);
   }
 
   private async maybeScheduleRestart(
     project: ProjectRow,
+    runnerId: string,
     code: number | null,
     signal: NodeJS.Signals | null,
   ): Promise<void> {
-    const runtime = this.runtimes.get(project.id);
+    const runtime = this.runtimes.get(project.id)?.get(runnerId);
     if (!runtime || this.shuttingDown || !this.initialized) return;
     if (project.desiredState !== 'running') return;
     if (!this.autoRestartEnabled) return;
@@ -937,16 +1247,18 @@ export class ProcessManager {
       await this.logs.recordSystem(
         project.id,
         null,
-        `Auto-restart limit reached (${project.maxRestarts}). ${project.name} remains crashed.`,
+        `Auto-restart limit reached (${project.maxRestarts}). Runner "${runtime.runnerLabel}" remains crashed.`,
+        { id: runnerId, label: runtime.runnerLabel },
       );
       events.emit('notification', {
         level: 'error',
-        message: `${project.name} reached its restart limit (${project.maxRestarts}).`,
+        message: `${project.name} (${runtime.runnerLabel}) reached its restart limit (${project.maxRestarts}).`,
       });
       return;
     }
     if (runtime.autoRestartScheduled) return;
 
+    const key = runnerKey(project.id, runnerId);
     runtime.autoRestartScheduled = true;
     runtime.restartCount += 1;
     runtime.autoRestartAttempts += 1;
@@ -954,17 +1266,18 @@ export class ProcessManager {
     await this.logs.recordSystem(
       project.id,
       null,
-      `Restarting in ${project.restartDelayMs}ms (attempt ${runtime.autoRestartAttempts}/${project.maxRestarts}, policy: ${project.restartPolicy}).`,
+      `Restarting runner "${runtime.runnerLabel}" in ${project.restartDelayMs}ms (attempt ${runtime.autoRestartAttempts}/${project.maxRestarts}, policy: ${project.restartPolicy}).`,
+      { id: runnerId, label: runtime.runnerLabel },
     );
 
     const timer = setTimeout(() => {
-      this.restartTimers.delete(project.id);
-      const current = this.runtimes.get(project.id);
+      this.restartTimers.delete(key);
+      const current = this.runtimes.get(project.id)?.get(runnerId);
       if (!current) return;
       current.autoRestartScheduled = false;
       this.emitRuntime(project.id);
-      void this.startAuto(project.id).catch(async (error: unknown) => {
-        const latest = this.runtimes.get(project.id);
+      void this.startAuto(project.id, runnerId).catch(async (error: unknown) => {
+        const latest = this.runtimes.get(project.id)?.get(runnerId);
         if (latest) {
           latest.status = 'crashed';
           latest.autoRestartScheduled = false;
@@ -973,23 +1286,24 @@ export class ProcessManager {
         await this.logs.recordSystem(
           project.id,
           null,
-          `Auto-restart failed: ${errorMessage(error)}`,
+          `Auto-restart failed for runner "${runtime.runnerLabel}": ${errorMessage(error)}`,
+          { id: runnerId, label: runtime.runnerLabel },
         );
         events.emit('notification', {
           level: 'error',
-          message: `Auto-restart failed for ${project.name}: ${errorMessage(error)}`,
+          message: `Auto-restart failed for ${project.name} (${runtime.runnerLabel}): ${errorMessage(error)}`,
         });
       });
     }, project.restartDelayMs);
     timer.unref();
-    this.restartTimers.set(project.id, timer);
+    this.restartTimers.set(key, timer);
   }
 
   private async checkAdoptedProcesses(): Promise<void> {
     if (this.checkingAdoption || this.shuttingDown) return;
     this.checkingAdoption = true;
     try {
-      for (const runtime of this.runtimes.values()) {
+      for (const runtime of this.getInternalRuntimes()) {
         if (!runtime.adopted || runtime.status !== 'running' || !runtime.pid) continue;
         if (!isPidAlive(runtime.pid)) {
           await this.handleAdoptedLoss(runtime, 'Process disappeared');
@@ -1035,20 +1349,23 @@ export class ProcessManager {
         exitSignal: null,
       }).catch(() => undefined);
     }
-    await this.logs.recordSystem(runtime.projectId, null, `${reason}; marking session lost.`);
-    if (project) await this.maybeScheduleRestart(project, null, null);
+    await this.logs.recordSystem(
+      runtime.projectId,
+      null,
+      `Runner "${runtime.runnerLabel}": ${reason}; marking session lost.`,
+      { id: runtime.runnerId, label: runtime.runnerLabel },
+    );
+    if (project) await this.maybeScheduleRestart(project, runtime.runnerId, null, null);
   }
 
   private emitRuntime(projectId: string): void {
-    const runtime = this.runtimes.get(projectId);
-    if (!runtime) return;
-    events.emit('runtime', projectId, toProjectRuntime(runtime));
+    events.emit('runtime', projectId, this.getRuntime(projectId));
   }
 
-  private clearStableTimer(projectId: string): void {
-    const timer = this.stableTimers.get(projectId);
+  private clearStableTimer(key: string): void {
+    const timer = this.stableTimers.get(key);
     if (timer) clearTimeout(timer);
-    this.stableTimers.delete(projectId);
+    this.stableTimers.delete(key);
   }
 
   async shutdown(mode: 'preserve' | 'stop'): Promise<void> {
@@ -1063,7 +1380,7 @@ export class ProcessManager {
         { preserved: this.getManagedRootPids().length },
         'preserving managed applications across daemon shutdown',
       );
-      for (const runtime of this.runtimes.values()) {
+      for (const runtime of this.getInternalRuntimes()) {
         if (runtime.sessionId) await this.logs.stopTailing(runtime.sessionId);
       }
       await this.logs.flushPending();
@@ -1072,18 +1389,23 @@ export class ProcessManager {
 
     const projects = await listProjectRows();
     for (const project of projects) {
-      const runtime = this.runtimes.get(project.id);
-      if (!runtime?.pid) continue;
-      try {
-        await actionQueue.run(() =>
-          this.stopInternal(project, {
-            manual: true,
-            reason: 'Application manager is shutting down.',
-            preserveDesiredState: true,
-          }),
-        );
-      } catch (error) {
-        logger.error({ err: error, projectId: project.id }, 'failed to stop app during shutdown');
+      const runners = this.orderedRunners(project.id);
+      for (const runtime of runners) {
+        if (!runtime.pid) continue;
+        try {
+          await actionQueue.run(() =>
+            this.stopRunnerInternal(project, runtime, {
+              manual: true,
+              reason: 'Application manager is shutting down.',
+              preserveDesiredState: true,
+            }),
+          );
+        } catch (error) {
+          logger.error(
+            { err: error, projectId: project.id, runnerId: runtime.runnerId },
+            'failed to stop runner during shutdown',
+          );
+        }
       }
     }
     await this.logs.flushPending();
@@ -1096,8 +1418,9 @@ async function logsSystemSafely(
   projectId: string,
   sessionId: string | null,
   message: string,
+  runner?: { id?: string | null; label?: string | null },
 ): Promise<void> {
-  await logs.recordSystem(projectId, sessionId, message).catch((error: unknown) => {
+  await logs.recordSystem(projectId, sessionId, message, runner).catch((error: unknown) => {
     logger.warn({ err: error, projectId }, 'failed to write system log');
   });
 }

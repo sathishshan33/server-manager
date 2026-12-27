@@ -4,6 +4,8 @@ import type {
   DeploymentDto,
   OverviewResponse,
   ProjectDto,
+  ProjectRunnerActionItemResult,
+  ProjectStartResult,
   ProjectUpdateInput,
 } from '@server-manager/shared';
 import { api, ApiError } from '@/lib/api';
@@ -50,23 +52,38 @@ const actionLabels: Record<ProjectAction, string> = {
 export function useProjectLifecycleAction() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ projectId, action }: { projectId: string; action: ProjectAction }) => {
+    mutationFn: async ({
+      projectId,
+      action,
+      runnerIds,
+    }: {
+      projectId: string;
+      action: ProjectAction;
+      runnerIds?: string[];
+    }): Promise<{ project: ProjectDto; results?: ProjectRunnerActionItemResult[] }> => {
       switch (action) {
         case 'start':
-          return api.projects.start(projectId);
+          return (await api.projects.start(projectId, runnerIds)) as ProjectStartResult;
         case 'stop':
-          return api.projects.stop(projectId);
+          return { project: await api.projects.stop(projectId, runnerIds) };
         case 'restart':
-          return api.projects.restart(projectId);
+          return (await api.projects.restart(projectId, runnerIds)) as ProjectStartResult;
         case 'deleteProcess':
-          return api.projects.deleteProcess(projectId);
+          return { project: await api.projects.deleteProcess(projectId, runnerIds) };
       }
     },
-    onSuccess: (project, variables) => {
+    onSuccess: ({ project, results }, variables) => {
       syncProjectCaches(queryClient, project);
-      toast.success(`Application ${actionLabels[variables.action]}`, {
-        description: project.name,
-      });
+      const failed = results?.filter((r) => r.status === 'error') ?? [];
+      if (failed.length > 0) {
+        toast.warning(`${project.name}: ${failed.length} runner(s) failed`, {
+          description: failed.map((f) => `${f.label}: ${f.error ?? 'failed'}`).join('; '),
+        });
+      } else {
+        toast.success(`Application ${actionLabels[variables.action]}`, {
+          description: project.name,
+        });
+      }
     },
     onError: (error) => {
       toast.error('Action failed', { description: getErrorMessage(error) });
@@ -82,12 +99,14 @@ export function useDeployProject() {
       force,
       preserveEnv,
       commitHash,
+      runnerIds,
     }: {
       projectId: string;
       force?: boolean;
       preserveEnv?: boolean;
       commitHash?: string;
-    }) => api.projects.deploy(projectId, { force, preserveEnv, commitHash }),
+      runnerIds?: string[];
+    }) => api.projects.deploy(projectId, { force, preserveEnv, commitHash, runnerIds }),
     onSuccess: (deployment: DeploymentDto) => {
       void queryClient.invalidateQueries({ queryKey: ['overview'] });
       void queryClient.invalidateQueries({ queryKey: ['projects'] });

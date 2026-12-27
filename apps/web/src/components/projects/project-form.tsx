@@ -4,7 +4,6 @@ import {
   ChevronUp,
   FolderOpen,
   GitBranch,
-  Play,
   Plus,
   Trash2,
 } from 'lucide-react';
@@ -16,6 +15,7 @@ import type {
   ProjectDto,
   ProjectExecutionInput,
   ProjectManualExecutionInput,
+  ProjectRunnerInput,
   ProjectSourceType,
   RestartPolicy,
 } from '@server-manager/shared';
@@ -38,7 +38,14 @@ interface ExecutionRow {
   label: string;
   command: string;
   workingDirectory: string;
-  runner: boolean;
+}
+
+interface RunnerRow {
+  id: string;
+  label: string;
+  command: string;
+  workingDirectory: string;
+  port: string;
 }
 
 interface ManualExecutionRow {
@@ -62,6 +69,7 @@ interface ProjectFormValue {
   branch: string;
   installDirectory: string;
   executions: ExecutionRow[];
+  runners: RunnerRow[];
   manualExecutions: ManualExecutionRow[];
   dependencies: DependencyRow[];
   port: string;
@@ -91,8 +99,19 @@ function projectToValue(project?: ProjectDto): ProjectFormValue {
     installDirectory: project?.installDirectory ?? '',
     executions: project
       ? project.executions.map((execution) => ({
-          ...execution,
+          id: execution.id,
+          label: execution.label,
+          command: execution.command,
           workingDirectory: execution.workingDirectory ?? '',
+        }))
+      : [],
+    runners: project?.runners
+      ? project.runners.map((runner) => ({
+          id: runner.id,
+          label: runner.label,
+          command: runner.command,
+          workingDirectory: runner.workingDirectory ?? '',
+          port: runner.port ? String(runner.port) : '',
         }))
       : [],
     manualExecutions: project?.manualExecutions
@@ -163,16 +182,6 @@ export function ProjectForm({
     }));
   };
 
-  const setRunner = (index: number) => {
-    setValues((current) => ({
-      ...current,
-      executions: current.executions.map((execution, entryIndex) => ({
-        ...execution,
-        runner: entryIndex === index,
-      })),
-    }));
-  };
-
   const addExecution = () => {
     setValues((current) => {
       const execution: ExecutionRow = {
@@ -180,20 +189,59 @@ export function ProjectForm({
         label: '',
         command: '',
         workingDirectory: '',
-        runner: current.executions.length === 0,
       };
       return { ...current, executions: [...current.executions, execution] };
     });
   };
 
   const removeExecution = (index: number) => {
+    setValues((current) => ({
+      ...current,
+      executions: current.executions.filter((_, entryIndex) => entryIndex !== index),
+    }));
+  };
+
+  const updateRunner = (index: number, patch: Partial<RunnerRow>) => {
+    setValues((current) => ({
+      ...current,
+      runners: current.runners.map((runner, entryIndex) =>
+        entryIndex === index ? { ...runner, ...patch } : runner,
+      ),
+    }));
+  };
+
+  const addRunner = () => {
+    setValues((current) => ({
+      ...current,
+      runners: [
+        ...current.runners,
+        {
+          id: newExecutionId(),
+          label: '',
+          command: '',
+          workingDirectory: '',
+          port: '',
+        },
+      ],
+    }));
+  };
+
+  const removeRunner = (index: number) => {
+    setValues((current) => ({
+      ...current,
+      runners: current.runners.filter((_, entryIndex) => entryIndex !== index),
+    }));
+  };
+
+  const moveRunner = (index: number, delta: -1 | 1) => {
     setValues((current) => {
-      const executions = current.executions.filter((_, entryIndex) => entryIndex !== index);
-      const first = executions[0];
-      if (first && !executions.some((execution) => execution.runner)) {
-        executions[0] = { ...first, runner: true };
-      }
-      return { ...current, executions };
+      const target = index + delta;
+      if (target < 0 || target >= current.runners.length) return current;
+      const runners = [...current.runners];
+      const [runner] = runners.splice(index, 1);
+      if (!runner) return current;
+      runners.splice(target, 0, runner);
+      return { ...current, runners };
     });
   };
 
@@ -296,14 +344,23 @@ export function ProjectForm({
     if (project && !values.installDirectory.trim()) {
       return setError('Installation directory is required.');
     }
-    if (values.executions.length === 0) {
-      return setError('Add at least one execution.');
-    }
     if (values.executions.some((execution) => !execution.command.trim())) {
-      return setError('Every execution needs a command.');
+      return setError('Every deployment execution needs a command.');
     }
-    if (values.executions.filter((execution) => execution.runner).length !== 1) {
-      return setError('Mark exactly one execution as the runner.');
+    if (values.runners.length === 0) {
+      return setError('Add at least one runner.');
+    }
+    if (values.runners.some((runner) => !runner.command.trim())) {
+      return setError('Every runner needs a command.');
+    }
+    for (const runner of values.runners) {
+      const trimmedPort = runner.port.trim();
+      if (trimmedPort) {
+        const parsed = Number(trimmedPort);
+        if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
+          return setError(`Runner "${runner.label || 'runner'}" port must be between 1 and 65535.`);
+        }
+      }
     }
     if (values.manualExecutions.some((execution) => !execution.command.trim())) {
       return setError('Every manual execution needs a command.');
@@ -331,7 +388,13 @@ export function ProjectForm({
       label: execution.label.trim() || undefined,
       command: execution.command.trim(),
       workingDirectory: execution.workingDirectory.trim() || undefined,
-      runner: execution.runner,
+    }));
+    const runners: ProjectRunnerInput[] = values.runners.map((runner) => ({
+      id: runner.id,
+      label: runner.label.trim() || undefined,
+      command: runner.command.trim(),
+      workingDirectory: runner.workingDirectory.trim() || undefined,
+      port: runner.port.trim() ? Number(runner.port) : null,
     }));
     const manualExecutions: ProjectManualExecutionInput[] = values.manualExecutions.map(
       (execution) => ({
@@ -356,6 +419,7 @@ export function ProjectForm({
         values.sourceType === 'git' ? values.branch.trim() || 'main' : 'local',
       installDirectory: values.installDirectory.trim() || undefined,
       executions,
+      runners,
       manualExecutions,
       dependencies,
       environmentVariables,
@@ -502,22 +566,20 @@ export function ProjectForm({
         ) : null}
       </SectionCard>
 
-      <SectionCard title="Executions">
+      <SectionCard
+        title="Deployment Executions"
+        description="Optional one-shot commands run top-to-bottom on every deploy before runners are restarted (e.g. npm ci, npm run build)."
+      >
         <div className="space-y-2">
           {values.executions.length === 0 ? (
             <div className="rounded-md border border-dashed border-line px-4 py-5 text-center text-[11.5px] text-subtle">
-              No executions configured. Add one and mark it as the runner.
+              No deployment executions configured. Deploy will go straight to restarting runners.
             </div>
           ) : (
             values.executions.map((execution, index) => (
               <div
                 key={execution.id}
-                className={cn(
-                  'rounded-md border p-2.5 transition-colors',
-                  execution.runner
-                    ? 'border-accent/25 bg-accent/[0.035]'
-                    : 'border-line bg-white/[0.012]',
-                )}
+                className="rounded-md border border-line bg-white/[0.012] p-2.5 transition-colors"
               >
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
                   <div className="flex shrink-0 items-center gap-0.5 sm:pt-0.5">
@@ -561,25 +623,6 @@ export function ProjectForm({
                     />
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
-                    <button
-                      type="button"
-                      aria-pressed={execution.runner}
-                      aria-label={
-                        execution.runner
-                          ? `Execution ${index + 1} is the runner`
-                          : `Make execution ${index + 1} the runner`
-                      }
-                      onClick={() => setRunner(index)}
-                      className={cn(
-                        'inline-flex h-8 items-center gap-1.5 rounded-[4px] border px-2 text-[10px] font-medium transition-colors',
-                        execution.runner
-                          ? 'border-accent/40 bg-accent/15 text-accent'
-                          : 'border-line text-subtle hover:border-line-strong hover:text-muted',
-                      )}
-                    >
-                      <Play className="h-3 w-3" />
-                      Runner
-                    </button>
                     <Button
                       type="button"
                       variant="ghost"
@@ -611,6 +654,106 @@ export function ProjectForm({
           <Button type="button" variant="outline" size="sm" onClick={addExecution}>
             <Plus className="h-3.5 w-3.5" />
             Add execution
+          </Button>
+        </div>
+      </SectionCard>
+
+      <SectionCard
+        title="Runners"
+        description="Long-lived supervised processes for this project. Order sets both selection modal order and sequential startup order."
+      >
+        <div className="space-y-2">
+          {values.runners.length === 0 ? (
+            <div className="rounded-md border border-dashed border-accent/35 bg-accent/[0.03] px-4 py-5 text-center text-[11.5px] text-subtle">
+              No runners configured. Add at least one runner (e.g. API server, worker, scheduler).
+            </div>
+          ) : (
+            values.runners.map((runner, index) => (
+              <div
+                key={runner.id}
+                className="rounded-md border border-accent/25 bg-accent/[0.035] p-2.5 transition-colors"
+              >
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
+                  <div className="flex shrink-0 items-center gap-0.5 sm:pt-0.5">
+                    <button
+                      type="button"
+                      aria-label={`Move runner ${index + 1} up`}
+                      disabled={index === 0}
+                      onClick={() => moveRunner(index, -1)}
+                      className="grid h-6 w-5 place-items-center rounded text-subtle/70 transition-colors hover:bg-white/[0.06] hover:text-muted disabled:pointer-events-none disabled:opacity-25"
+                    >
+                      <ChevronUp className="h-3 w-3" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Move runner ${index + 1} down`}
+                      disabled={index === values.runners.length - 1}
+                      onClick={() => moveRunner(index, 1)}
+                      className="grid h-6 w-5 place-items-center rounded text-subtle/70 transition-colors hover:bg-white/[0.06] hover:text-muted disabled:pointer-events-none disabled:opacity-25"
+                    >
+                      <ChevronDown className="h-3 w-3" />
+                    </button>
+                    <span className="w-5 text-center font-mono text-[9px] text-subtle/80">
+                      {String(index + 1).padStart(2, '0')}
+                    </span>
+                  </div>
+                  <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-[140px_minmax(0,1fr)_96px]">
+                    <Input
+                      aria-label={`Runner ${index + 1} label`}
+                      value={runner.label}
+                      onChange={(event) => updateRunner(index, { label: event.target.value })}
+                      placeholder="Label"
+                      className="text-[12px]"
+                    />
+                    <Input
+                      aria-label={`Runner ${index + 1} command`}
+                      value={runner.command}
+                      onChange={(event) => updateRunner(index, { command: event.target.value })}
+                      placeholder="npm start"
+                      spellCheck={false}
+                      className="font-mono text-[12px]"
+                    />
+                    <Input
+                      aria-label={`Runner ${index + 1} port`}
+                      value={runner.port}
+                      onChange={(event) => updateRunner(index, { port: event.target.value })}
+                      placeholder="Port"
+                      inputMode="numeric"
+                      className="font-mono text-[12px]"
+                    />
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 shrink-0"
+                      onClick={() => removeRunner(index)}
+                      aria-label={`Remove runner ${index + 1}`}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                </div>
+                <div className="mt-2 space-y-1 sm:pl-[74px]">
+                  <div className="text-[8.5px] uppercase tracking-[0.08em] text-subtle">
+                    Working directory
+                  </div>
+                  <ExecutionDirectoryPicker
+                    basePath={values.installDirectory}
+                    value={runner.workingDirectory}
+                    onChange={(value) =>
+                      updateRunner(index, { workingDirectory: value })
+                    }
+                    scope={values.sourceType === 'local' ? 'local' : 'git'}
+                  />
+                </div>
+              </div>
+            ))
+          )}
+          <Button type="button" variant="outline" size="sm" onClick={addRunner}>
+            <Plus className="h-3.5 w-3.5" />
+            Add runner
           </Button>
         </div>
       </SectionCard>

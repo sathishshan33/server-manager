@@ -24,8 +24,10 @@ export const projects = mysqlTable(
     branch: varchar('branch', { length: 255 }).notNull().default('main'),
     installDirectory: varchar('install_directory', { length: 4096 }).notNull(),
     sourceType: mysqlEnum('source_type', ['git', 'local']).notNull().default('git'),
-    /** Ordered JSON array of ProjectExecution entries. Exactly one is the runner. */
+    /** Ordered JSON array of ProjectExecution entries (one-shot deploy commands). */
     executions: longtext('executions').notNull(),
+    /** Ordered JSON array of ProjectRunner entries (long-lived processes). */
+    runners: longtext('runners').notNull(),
     /** Optional JSON array of ProjectManualExecution entries run on demand. */
     manualExecutions: longtext('manual_executions').notNull(),
     /** Optional JSON array of ProjectDependency entries. */
@@ -63,6 +65,7 @@ export const processSessions = mysqlTable(
     projectId: varchar('project_id', { length: 36 })
       .notNull()
       .references(() => projects.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
+    runnerId: varchar('runner_id', { length: 36 }),
     pid: int('pid').notNull(),
     /** Linux /proc/<pid>/stat field 22 (clock ticks since boot), plus ISO fallback. */
     processStartTime: varchar('process_start_time', { length: 64 }).notNull(),
@@ -79,6 +82,7 @@ export const processSessions = mysqlTable(
   (table) => [
     uniqueIndex('process_sessions_uuid_unique').on(table.sessionUuid),
     index('process_sessions_project_started_idx').on(table.projectId, table.startedAt),
+    index('process_sessions_project_runner_idx').on(table.projectId, table.runnerId, table.startedAt),
     index('process_sessions_status_idx').on(table.status),
   ],
 );
