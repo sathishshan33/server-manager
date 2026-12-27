@@ -593,6 +593,50 @@ export interface ProjectEnvUnlockResponse {
   expiresAt: string;
 }
 
+export interface ProjectFilesUnlockStatusResponse {
+  configuredEmail: string | null;
+  smtpConfigured: boolean;
+  unlocked: boolean;
+  unlockExpiresAt: string | null;
+  challengePending: boolean;
+  challengeExpiresAt: string | null;
+  resendAvailableAt: string | null;
+}
+
+export interface ProjectFilesUnlockSendResponse {
+  maskedEmail: string;
+  expiresAt: string;
+  resendAvailableAt: string;
+}
+
+export interface ProjectFilesUnlockVerifyResponse {
+  token: string;
+  expiresAt: string;
+}
+
+export interface ProjectFileEntry {
+  name: string;
+  path: string;
+  type: 'file' | 'directory';
+  size: number;
+  modifiedAt: string | null;
+  isSymlink: boolean;
+}
+
+export interface ProjectFileListResponse {
+  directory: string;
+  entries: ProjectFileEntry[];
+}
+
+export interface ProjectFileResponse {
+  path: string;
+  name: string;
+  exists: boolean;
+  content: string;
+  size: number;
+  modifiedAt: string | null;
+}
+
 export interface DatabaseDumpDto {
   id: string;
   fileName: string;

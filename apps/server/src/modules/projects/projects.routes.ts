@@ -9,7 +9,15 @@ import { isSecureTransport } from '../../lib/transport.js';
 import { exportProjectLogs, queryProjectLogs } from '../logs/log-files.js';
 import { listSystemdUnits } from './dependencies.js';
 import { listDirectories, listSubdirectories } from './directories.js';
+import { config } from '../../config.js';
 import { readProjectEnv, writeProjectEnv } from './project-env.js';
+import {
+  listProjectFiles,
+  MAX_PROJECT_FILE_BYTES,
+  readProjectFile,
+  writeProjectFile,
+} from './project-files.js';
+import { ProjectFilesTwoFactorService } from './project-files-2fa.service.js';
 import { getDeployment, listDeployments } from '../deployments/deployments.repository.js';
 import { listSessions } from '../processes/sessions.repository.js';
 import { getProjectSamples } from '../monitoring/metrics.repository.js';
@@ -170,6 +178,27 @@ const envWriteSchema = z
   })
   .strict();
 
+const filesOtpVerifySchema = z
+  .object({
+    code: z.string().trim().regex(/^\d{6}$/, 'Enter a 6-digit numeric code'),
+  })
+  .strict();
+
+const filesListQuerySchema = z.object({
+  path: z.string().max(4096).default(''),
+});
+
+const filesContentQuerySchema = z.object({
+  path: z.string().min(1).max(4096),
+});
+
+const filesWriteSchema = z
+  .object({
+    path: z.string().min(1).max(4096),
+    content: z.string().max(MAX_PROJECT_FILE_BYTES),
+  })
+  .strict();
+
 export async function registerProjectRoutes(app: FastifyInstance): Promise<void> {
   const guard = { preHandler: requireAuth };
   const downloadGuard = {
@@ -177,6 +206,10 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
     config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
   };
   const service = app.projectsService;
+  const filesTwoFactor = new ProjectFilesTwoFactorService();
+  app.authService.onSessionRevoked((sessionId) => {
+    filesTwoFactor.revokeSession(sessionId);
+  });
 
   app.get('/api/projects', guard, async () => service.list());
 
@@ -277,6 +310,106 @@ export async function registerProjectRoutes(app: FastifyInstance): Promise<void>
       const input = parseInput(envWriteSchema, request.body, 'Environment file');
       reply.header('Cache-Control', 'no-store');
       return writeProjectEnv(project.installDirectory, input.content);
+    },
+  );
+
+  app.get('/api/projects/:id/files/unlock/status', guard, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    await service.get(id);
+    reply.header('Cache-Control', 'no-store');
+    return filesTwoFactor.getStatus(
+      request.user?.sessionId ?? '',
+      id,
+      config.firewallTwoFactorEmail,
+      filesToken(request),
+    );
+  });
+
+  app.post(
+    '/api/projects/:id/files/unlock/send',
+    {
+      preHandler: requireAuth,
+      config: { rateLimit: { max: 5, timeWindow: '1 minute' } },
+    },
+    async (request, reply) => {
+      const { id } = request.params as { id: string };
+      assertSecureFilesTransport(request);
+      const project = await service.get(id);
+      const input = parseInput(envUnlockSchema, request.body, 'Unlock request');
+      const valid = await app.authService.verifyPassword(input.password, request.ip);
+      if (!valid) {
+        request.log.warn({ projectId: id, ip: request.ip }, 'failed project files unlock password');
+        throw new UnauthorizedError('Invalid password');
+      }
+      const user = request.user;
+      if (!user) throw new UnauthorizedError();
+      reply.header('Cache-Control', 'no-store');
+      return filesTwoFactor.sendCode(
+        user.sessionId,
+        id,
+        project.name,
+        config.firewallTwoFactorEmail,
+      );
+    },
+  );
+
+  app.post(
+    '/api/projects/:id/files/unlock/verify',
+    {
+      preHandler: requireAuth,
+      config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
+    },
+    async (request, reply) => {
+      const { id } = request.params as { id: string };
+      assertSecureFilesTransport(request);
+      await service.get(id);
+      const { code } = parseInput(filesOtpVerifySchema, request.body, 'Verification code');
+      const user = request.user;
+      if (!user) throw new UnauthorizedError();
+      reply.header('Cache-Control', 'no-store');
+      return filesTwoFactor.verifyCode(user.sessionId, id, code);
+    },
+  );
+
+  app.post('/api/projects/:id/files/lock', guard, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    await service.get(id);
+    filesTwoFactor.revokeToken(request.user?.sessionId ?? '', id, filesToken(request));
+    reply.header('Cache-Control', 'no-store');
+    return { ok: true };
+  });
+
+  app.get('/api/projects/:id/files/list', guard, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    assertSecureFilesTransport(request);
+    const project = await service.getRow(id);
+    requireFilesAccess(filesTwoFactor, request, id);
+    const query = parseInput(filesListQuerySchema, request.query, 'Directory path');
+    reply.header('Cache-Control', 'no-store');
+    return listProjectFiles(project.installDirectory, query.path);
+  });
+
+  app.get('/api/projects/:id/files/content', guard, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    assertSecureFilesTransport(request);
+    const project = await service.getRow(id);
+    requireFilesAccess(filesTwoFactor, request, id);
+    const query = parseInput(filesContentQuerySchema, request.query, 'File path');
+    reply.header('Cache-Control', 'no-store');
+    return readProjectFile(project.installDirectory, query.path);
+  });
+
+  app.put(
+    '/api/projects/:id/files/content',
+    { preHandler: requireAuth, bodyLimit: 1024 * 1024 },
+    async (request, reply) => {
+      const { id } = request.params as { id: string };
+      assertSecureFilesTransport(request);
+      const project = await service.getRow(id);
+      requireFilesAccess(filesTwoFactor, request, id);
+      const input = parseInput(filesWriteSchema, request.body, 'Project file');
+      reply.header('Cache-Control', 'no-store');
+      return writeProjectFile(project.installDirectory, input.path, input.content);
     },
   );
 
@@ -478,5 +611,32 @@ function requireEnvAccess(
     !app.authService.verifyEnvToken(projectId, request.user?.sessionId ?? '', token)
   ) {
     throw new UnauthorizedError('Unlock the .env editor again');
+  }
+}
+
+function filesToken(request: FastifyRequest): string | undefined {
+  const value = request.headers['x-project-files-token'];
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
+function assertSecureFilesTransport(request: FastifyRequest): void {
+  const forwarded =
+    request.headers['x-forwarded-for'] !== undefined ||
+    request.headers['x-forwarded-proto'] !== undefined;
+  if (isSecureTransport(request.protocol, request.ip, forwarded)) return;
+  throw new AppError(
+    'HTTPS is required to unlock or edit project files. Use a TLS reverse proxy and set SERVER_MANAGER_TRUST_PROXY=true.',
+    { statusCode: 426, code: 'https_required' },
+  );
+}
+
+function requireFilesAccess(
+  filesTwoFactor: ProjectFilesTwoFactorService,
+  request: FastifyRequest,
+  projectId: string,
+): void {
+  const token = filesToken(request);
+  if (!filesTwoFactor.verifyToken(request.user?.sessionId ?? '', projectId, token)) {
+    throw new UnauthorizedError('Verify your password and OTP code to unlock Files again');
   }
 }

@@ -15,6 +15,11 @@ import type {
   ProjectMetricsResponse,
   ProjectEnvResponse,
   ProjectEnvUnlockResponse,
+  ProjectFileListResponse,
+  ProjectFileResponse,
+  ProjectFilesUnlockSendResponse,
+  ProjectFilesUnlockStatusResponse,
+  ProjectFilesUnlockVerifyResponse,
   ProjectReadmeResponse,
   ProjectReorderInput,
   ProjectStartResult,
@@ -222,6 +227,47 @@ export const api = {
           method: 'PUT',
           body: jsonBody({ content }),
           headers: { 'x-project-env-token': token },
+        }),
+    },
+    files: {
+      status: (id: string, token?: string | null) =>
+        request<ProjectFilesUnlockStatusResponse>(`/api/projects/${id}/files/unlock/status`, {
+          headers: token ? { 'x-project-files-token': token } : {},
+        }),
+      sendCode: (id: string, password: string) =>
+        request<ProjectFilesUnlockSendResponse>(`/api/projects/${id}/files/unlock/send`, {
+          method: 'POST',
+          body: jsonBody({ password }),
+        }),
+      verifyCode: (id: string, code: string) =>
+        request<ProjectFilesUnlockVerifyResponse>(`/api/projects/${id}/files/unlock/verify`, {
+          method: 'POST',
+          body: jsonBody({ code }),
+        }),
+      lock: (id: string, token?: string | null) =>
+        request<{ ok: boolean }>(`/api/projects/${id}/files/lock`, {
+          method: 'POST',
+          body: jsonBody({}),
+          headers: token ? { 'x-project-files-token': token } : {},
+        }),
+      list: (id: string, token: string, dirPath = '') => {
+        const query = dirPath ? `?path=${encodeURIComponent(dirPath)}` : '';
+        return request<ProjectFileListResponse>(`/api/projects/${id}/files/list${query}`, {
+          headers: { 'x-project-files-token': token },
+        });
+      },
+      read: (id: string, token: string, filePath: string) =>
+        request<ProjectFileResponse>(
+          `/api/projects/${id}/files/content?path=${encodeURIComponent(filePath)}`,
+          {
+            headers: { 'x-project-files-token': token },
+          },
+        ),
+      write: (id: string, token: string, filePath: string, content: string) =>
+        request<ProjectFileResponse>(`/api/projects/${id}/files/content`, {
+          method: 'PUT',
+          body: jsonBody({ path: filePath, content }),
+          headers: { 'x-project-files-token': token },
         }),
     },
     deployment: (id: string, deploymentId: string) =>

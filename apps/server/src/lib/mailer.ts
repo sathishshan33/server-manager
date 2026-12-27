@@ -6,7 +6,11 @@ export function isSmtpConfigured(): boolean {
   return Boolean(config.smtp.host);
 }
 
-export async function sendFirewallTwoFactorEmail(to: string, code: string): Promise<void> {
+async function sendTwoFactorCodeEmail(
+  to: string,
+  code: string,
+  options: { subject: string; heading: string },
+): Promise<void> {
   if (!config.smtp.host) {
     throw new AppError(
       'SMTP is not configured. Set SERVER_MANAGER_SMTP_HOST (and credentials) in .env to send 2FA emails.',
@@ -31,9 +35,9 @@ export async function sendFirewallTwoFactorEmail(to: string, code: string): Prom
     await transporter.sendMail({
       from: config.smtp.from,
       to,
-      subject: 'Server-manager Firewall 2FA Verification Code',
+      subject: options.subject,
       text: [
-        'Your Server-manager Firewall verification code is:',
+        options.heading,
         '',
         `  ${code}`,
         '',
@@ -44,4 +48,22 @@ export async function sendFirewallTwoFactorEmail(to: string, code: string): Prom
   } finally {
     transporter.close();
   }
+}
+
+export async function sendFirewallTwoFactorEmail(to: string, code: string): Promise<void> {
+  return sendTwoFactorCodeEmail(to, code, {
+    subject: 'Server-manager Firewall 2FA Verification Code',
+    heading: 'Your Server-manager Firewall verification code is:',
+  });
+}
+
+export async function sendProjectFilesTwoFactorEmail(
+  to: string,
+  code: string,
+  projectName: string,
+): Promise<void> {
+  return sendTwoFactorCodeEmail(to, code, {
+    subject: `Server-manager Files 2FA Code — ${projectName}`,
+    heading: `Your Server-manager verification code to unlock Files for "${projectName}" is:`,
+  });
 }
