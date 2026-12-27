@@ -37,7 +37,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { ApiError, api } from '@/lib/api';
+import { ApiError, api, getProjectFilesToken, setProjectFilesToken } from '@/lib/api';
 import { cn, formatBytes, relativeTime } from '@/lib/utils';
 import { toast } from 'sonner';
 
@@ -82,7 +82,7 @@ export function ProjectFilesTab({ project }: { project: ProjectDto }) {
   const [newFilePath, setNewFilePath] = React.useState('');
 
   const [error, setError] = React.useState<string | null>(null);
-  const tokenRef = React.useRef<string | null>(null);
+  const tokenRef = React.useRef<string | null>(getProjectFilesToken(project.id));
 
   const secureTransport = React.useMemo(() => {
     if (typeof window === 'undefined') return true;
@@ -90,9 +90,18 @@ export function ProjectFilesTab({ project }: { project: ProjectDto }) {
   }, []);
 
   const refreshStatus = React.useCallback(async () => {
+    const stored = tokenRef.current ?? getProjectFilesToken(project.id);
     try {
-      const data = await api.projects.files.status(project.id, tokenRef.current);
+      const data = await api.projects.files.status(project.id, stored);
       setStatus(data);
+      if (data.unlocked && data.unlockExpiresAt && stored) {
+        tokenRef.current = stored;
+        setUnlock({ token: stored, expiresAt: data.unlockExpiresAt });
+      } else if (stored) {
+        tokenRef.current = null;
+        setProjectFilesToken(project.id, null);
+        setUnlock(null);
+      }
     } catch {
       // Ignore transient status errors
     } finally {
@@ -101,8 +110,9 @@ export function ProjectFilesTab({ project }: { project: ProjectDto }) {
   }, [project.id]);
 
   React.useEffect(() => {
+    tokenRef.current = getProjectFilesToken(project.id);
     void refreshStatus();
-  }, [refreshStatus]);
+  }, [project.id, refreshStatus]);
 
   React.useEffect(() => {
     if (unlock) return;
@@ -113,6 +123,7 @@ export function ProjectFilesTab({ project }: { project: ProjectDto }) {
   const lock = React.useCallback(async () => {
     const token = tokenRef.current;
     tokenRef.current = null;
+    setProjectFilesToken(project.id, null);
     setUnlock(null);
     setPassword('');
     setOtpCode('');
@@ -127,14 +138,6 @@ export function ProjectFilesTab({ project }: { project: ProjectDto }) {
     await api.projects.files.lock(project.id, token).catch(() => undefined);
     await refreshStatus();
   }, [project.id, refreshStatus]);
-
-  React.useEffect(() => {
-    return () => {
-      const token = tokenRef.current;
-      tokenRef.current = null;
-      if (token) void api.projects.files.lock(project.id, token).catch(() => undefined);
-    };
-  }, [project.id]);
 
   React.useEffect(() => {
     if (!unlock) return;
@@ -246,6 +249,11 @@ export function ProjectFilesTab({ project }: { project: ProjectDto }) {
     }
   };
 
+  React.useEffect(() => {
+    if (!unlock) return;
+    void loadDirectory(unlock.token, '');
+  }, [unlock, loadDirectory]);
+
   const handleVerify = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!/^\d{6}$/.test(otpCode.trim()) || verifying) return;
@@ -254,10 +262,10 @@ export function ProjectFilesTab({ project }: { project: ProjectDto }) {
     try {
       const result = await api.projects.files.verifyCode(project.id, otpCode.trim());
       tokenRef.current = result.token;
+      setProjectFilesToken(project.id, result.token);
       setUnlock(result);
       setPassword('');
       setOtpCode('');
-      await loadDirectory(result.token, '');
       toast.success('Project files unlocked');
     } catch (verifyError) {
       setError(verifyError instanceof Error ? verifyError.message : 'Verification failed');
@@ -399,8 +407,8 @@ export function ProjectFilesTab({ project }: { project: ProjectDto }) {
                   <p className="mt-1 text-warning/75">
                     Confirm your admin password to send a new 6-digit code to{' '}
                     <span className="font-mono text-warning">{status.configuredEmail}</span>. The
-                    unlock is scoped to this project for 5 minutes and locks when you leave this
-                    tab.
+                    unlock token stays valid for 5 minutes across tab switches, or until you lock
+                    it manually.
                   </p>
                 </div>
 

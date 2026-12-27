@@ -10,7 +10,7 @@ import { isSmtpConfigured, sendFirewallTwoFactorEmail } from '../../lib/mailer.j
 
 const CHALLENGE_TTL_MS = 2 * 60 * 1000;
 const RESEND_COOLDOWN_MS = 30 * 1000;
-const UNLOCK_TTL_MS = 10 * 60 * 1000;
+const UNLOCK_TTL_MS = 5 * 60 * 1000;
 const MAX_VERIFY_ATTEMPTS = 5;
 
 interface PendingChallenge {

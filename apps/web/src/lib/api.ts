@@ -108,18 +108,52 @@ function jsonBody(value: unknown): string {
   return JSON.stringify(value);
 }
 
-let firewallToken: string | null = null;
+const FIREWALL_TOKEN_STORAGE_KEY = 'sm:firewall-token';
+const PROJECT_FILES_TOKEN_PREFIX = 'sm:project-files-token:';
+
+function readSessionToken(key: string): string | null {
+  try {
+    return typeof window === 'undefined' ? null : window.sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeSessionToken(key: string, token: string | null): void {
+  try {
+    if (typeof window === 'undefined') return;
+    if (token) window.sessionStorage.setItem(key, token);
+    else window.sessionStorage.removeItem(key);
+  } catch {
+    // Ignore storage quota/privacy errors
+  }
+}
+
+let firewallToken: string | null = readSessionToken(FIREWALL_TOKEN_STORAGE_KEY);
 
 export function getFirewallToken(): string | null {
+  if (!firewallToken) {
+    firewallToken = readSessionToken(FIREWALL_TOKEN_STORAGE_KEY);
+  }
   return firewallToken;
 }
 
 export function setFirewallToken(token: string | null): void {
   firewallToken = token;
+  writeSessionToken(FIREWALL_TOKEN_STORAGE_KEY, token);
+}
+
+export function getProjectFilesToken(projectId: string): string | null {
+  return readSessionToken(`${PROJECT_FILES_TOKEN_PREFIX}${projectId}`);
+}
+
+export function setProjectFilesToken(projectId: string, token: string | null): void {
+  writeSessionToken(`${PROJECT_FILES_TOKEN_PREFIX}${projectId}`, token);
 }
 
 function firewallHeaders(): Record<string, string> {
-  return firewallToken ? { 'x-firewall-token': firewallToken } : {};
+  const token = getFirewallToken();
+  return token ? { 'x-firewall-token': token } : {};
 }
 
 export const api = {
